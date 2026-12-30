@@ -114,8 +114,22 @@ tests/                   Pytest suite
 scripts/                 Operational and diagnostic scripts
 ```
 
-## Security and deployment notice
+## Production readiness and audit
 
-This application has not been verified as production-ready. The audit found that authentication and authorization are not implemented across the application, along with other security and workflow blockers. Run it only in a trusted, isolated development environment; do not expose it to the public internet or use it for real email campaigns until those issues are addressed and verified.
+The evidence-based audit covered the API and frontend, database and migrations, security, AI integrations and cost controls, Serper/browser scraping, SMTP campaigns and workers, pipeline recovery, performance, and deployment configuration. Its verdict is **NOT READY FOR PRODUCTION**.
 
-See [`audit_reports/PRODUCTION_READINESS_REPORT.md`](audit_reports/PRODUCTION_READINESS_REPORT.md) and [`audit_reports/DEPLOYMENT_BLOCKERS.md`](audit_reports/DEPLOYMENT_BLOCKERS.md) for the audit results.
+Key blockers include:
+
+- Authentication and authorization are not implemented across the application.
+- Some frontend code renders untrusted values through `innerHTML`, creating stored-XSS risk.
+- Failed pipeline leads are marked complete and can be skipped during resume.
+- Follow-up processing does not reliably hand approved messages to the email queue.
+- Live provider behavior and production-scale throughput have not been verified.
+
+Do not expose the application to the public internet or use it for real email campaigns until the blockers are addressed and verified. The detailed findings, feature statuses, test evidence, and release gates are in:
+
+- [Production readiness report](audit_reports/PRODUCTION_READINESS_REPORT.md)
+- [Feature completion matrix](audit_reports/FEATURE_COMPLETION_MATRIX.md)
+- [Bugs and security findings](audit_reports/BUGS_AND_SECURITY_FINDINGS.md)
+- [Test execution report](audit_reports/TEST_EXECUTION_REPORT.md)
+- [Deployment blockers](audit_reports/DEPLOYMENT_BLOCKERS.md)
