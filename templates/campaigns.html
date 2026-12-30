@@ -1,0 +1,139 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include '_pipeline_bar.html' %}
+<div class="cols">
+  <section class="panel">
+    <h3>Create campaign</h3>
+    <p>Each campaign auto-builds a Google Maps query from its category and location.</p>
+    <form method="post" action="/campaigns">
+      <label>Campaign name</label>
+      <input name="name" required placeholder="e.g. Dentists · Noida">
+      <label>Industry / category</label>
+      <input name="category" required placeholder="Dental Clinic">
+      <label>Target location</label>
+      <input name="location" required placeholder="Noida, India">
+      <button>Create campaign</button>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panelhead">
+      <div>
+        <h3>Your campaigns</h3>
+        <p>{{ campaigns|length }} active workspaces · Up to {{ max_workers }} can scrape Google Maps at once</p>
+      </div>
+      <span class="pill" id="active-badge">{{ active_count }} running</span>
+    </div>
+    {% if campaigns %}
+    <form method="post" action="/sources/scrape" id="batch-form">
+      <input type="hidden" name="redirect_to" value="/campaigns">
+      <div class="batchbar">
+        <label class="inlinecheck"><input type="checkbox" id="select-all"> Select all</label>
+        <label>Leads per campaign
+          <input type="number" name="target_count" value="20" min="1" required>
+        </label>
+        <label>Scraper source
+          <select name="source" id="campaign-source">
+            <option value="serper" selected>Serper API</option>
+            <option value="google_maps_browser">Google Maps Browser</option>
+          </select>
+        </label>
+        <button type="submit">Run selected on Google Maps</button>
+      </div>
+      {% for c in campaigns %}
+      {% set lj = latest_jobs.get(c.id) %}
+      <div class="campaignrow" data-campaign-id="{{ c.id }}">
+        <label class="campcheck">
+          <input type="checkbox" name="campaign_ids" value="{{ c.id }}" class="camp-cb">
+          <div>
+            <b>{{ c.name }}</b>
+            <small>{{ [c.category, c.location]|select|join(' · ') }}</small>
+            <small class="muted-query">Query: {{ queries[c.id] }}</small>
+          </div>
+        </label>
+        <div class="campmeta">
+          <strong class="camp-count">{{ counts[c.id] }} leads</strong>
+          {% if lj %}
+          <span class="pill status-{{ lj.status }}" data-job-status="{{ c.id }}">{{ lj.status|upper }}</span>
+          <small class="job-detail" data-job-detail="{{ c.id }}">{% if lj.status == 'failed' %}{{ lj.error[:60] }}{% else %}{{ lj.saved_count }} saved{% if lj.skipped_count %} · {{ lj.skipped_count }} dup{% endif %}{% endif %}</small>
+          {% else %}
+          <span class="pill status-idle" data-job-status="{{ c.id }}">IDLE</span>
+          <small class="job-detail" data-job-detail="{{ c.id }}"></small>
+          {% endif %}
+        </div>
+        <div class="rowactions">
+          <button type="submit" form="run-{{ c.id }}" class="smallbtn">Scrape</button>
+          <button type="submit" form="ai-{{ c.id }}" class="smallbtn secondary" {% if not counts[c.id] %}disabled title="Scrape leads first"{% endif %}>⚡ AI All</button>
+          <button type="submit" form="del-{{ c.id }}" class="danger smallbtn" onclick="return confirm('Delete campaign and its leads?')">Delete</button>
+        </div>
+      </div>
+      {% endfor %}
+    </form>
+    {% for c in campaigns %}
+    <form id="run-{{ c.id }}" method="post" action="/campaigns/{{ c.id }}/run" style="display:none">
+      <input type="hidden" name="target_count" value="20">
+      <input type="hidden" name="source" value="serper">
+    </form>
+    <form id="ai-{{ c.id }}" method="post" action="/pipeline/run" style="display:none">
+      <input type="hidden" name="mode" value="full">
+      <input type="hidden" name="scope" value="all">
+      <input type="hidden" name="campaign_id" value="{{ c.id }}">
+      <input type="hidden" name="redirect_to" value="/campaigns">
+    </form>
+    <form id="del-{{ c.id }}" method="post" action="/campaigns/{{ c.id }}/delete" style="display:none"><input type="hidden" name="confirm" value="true"></form>
+    {% endfor %}
+    {% else %}
+    <div class="empty">No campaigns created yet.</div>
+    {% endif %}
+  </section>
+</div>
+<script>
+const selectAll = document.getElementById('select-all');
+const campaignSource = document.getElementById('campaign-source');
+document.querySelectorAll('button[form^="run-"]').forEach(button => {
+  button.addEventListener('click', () => {
+    const runForm = document.getElementById(button.getAttribute('form'));
+    const sourceField = runForm && runForm.querySelector('[name="source"]');
+    if (sourceField && campaignSource) sourceField.value = campaignSource.value;
+  });
+});
+if (selectAll) {
+  selectAll.addEventListener('change', () => {
+    document.querySelectorAll('.camp-cb').forEach(cb => cb.checked = selectAll.checked);
+  });
+}
+async function pollCampaigns() {
+  try {
+    const res = await fetch('/api/jobs');
+    if (!res.ok) return;
+    const data = await res.json();
+    const badge = document.getElementById('active-badge');
+    if (badge) badge.textContent = `${data.active_count} running`;
+    const latest = {};
+    for (const j of data.jobs) {
+      if (!(j.campaign_id in latest)) latest[j.campaign_id] = j;
+    }
+    for (const [cid, count] of Object.entries(data.campaign_counts || {})) {
+      const row = document.querySelector(`[data-campaign-id="${cid}"] .camp-count`);
+      if (row) row.textContent = `${count} leads`;
+    }
+    for (const [cid, j] of Object.entries(latest)) {
+      const pill = document.querySelector(`[data-job-status="${cid}"]`);
+      const detail = document.querySelector(`[data-job-detail="${cid}"]`);
+      if (pill) {
+        pill.textContent = j.status.toUpperCase();
+        pill.className = `pill status-${j.status}`;
+      }
+      if (detail) {
+        detail.textContent = j.status === 'failed'
+          ? (j.error || '').slice(0, 60)
+          : `${j.saved_count} saved${j.skipped_count ? ` · ${j.skipped_count} dup` : ''}`;
+      }
+    }
+    if (data.active_count > 0) setTimeout(pollCampaigns, 2500);
+  } catch (e) {}
+}
+{% if active_count > 0 %}
+setTimeout(pollCampaigns, 2000);
+{% endif %}
+</script>
+{% endblock %}

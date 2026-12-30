@@ -1,0 +1,123 @@
+{% if pipelines %}
+{% set latest_p = pipelines[0] %}
+<div class="pipewrap" id="pipeline-panel" data-active="{{ active_pipelines|default(0) }}" data-job-id="{{ latest_p.id }}" data-redirect="{{ path }}" data-campaign-id="{{ campaign_id|default(0) }}">
+  <div class="pipebar status-box-{{ latest_p.status }}" id="pipeline-bar">
+    <div class="pipehead">
+      <div>
+        <span class="pill status-{{ latest_p.status }}" id="pipe-status">{{ latest_p.status|upper }}</span>
+        <b id="pipe-label">{{ mode_labels.get(latest_p.mode, latest_p.mode) }}</b>
+        <small id="pipe-meta">
+          Job #{{ latest_p.id }} · {{ latest_p.campaign.name if latest_p.campaign else 'All campaigns' }}
+          {% if latest_p.current_lead %} · {{ latest_p.current_lead }}{% endif %}
+        </small>
+      </div>
+      <div class="pipecounts" id="pipe-counts">
+        {{ latest_p.done_count }} / {{ latest_p.total_count }} done
+        <small>{{ latest_p.success_count }} ok{% if latest_p.failed_count %} · {{ latest_p.failed_count }} failed{% endif %}</small>
+      </div>
+    </div>
+    {% set pct = (latest_p.done_count * 100 // latest_p.total_count) if latest_p.total_count else 0 %}
+    <div class="progress-track"><div class="progress-fill" id="pipe-fill" style="width:{{ pct }}%"></div></div>
+    <div class="pipefoot">
+      <small class="errtext" id="pipe-err">{{ latest_p.error or '' }}</small>
+      <div class="pipecontrols" id="pipe-controls">
+        {% if latest_p.status in ('queued', 'running') %}
+        <form method="post" action="/pipeline/{{ latest_p.id }}/pause">
+          <input type="hidden" name="redirect_to" value="{{ path }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id|default(0) }}">
+          <button type="submit" class="smallbtn secondary">⏸ Pause</button>
+        </form>
+        <form method="post" action="/pipeline/{{ latest_p.id }}/stop">
+          <input type="hidden" name="redirect_to" value="{{ path }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id|default(0) }}">
+          <button type="submit" class="smallbtn danger" onclick="return confirm('Stop this pipeline? Completed leads remain saved.')">⏹ Stop</button>
+        </form>
+        {% elif latest_p.status == 'paused' and latest_p.done_count < latest_p.total_count %}
+        <form method="post" action="/pipeline/{{ latest_p.id }}/resume">
+          <input type="hidden" name="redirect_to" value="{{ path }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id|default(0) }}">
+          <button type="submit" class="smallbtn">▶ Start / Resume</button>
+        </form>
+        <form method="post" action="/pipeline/{{ latest_p.id }}/stop">
+          <input type="hidden" name="redirect_to" value="{{ path }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id|default(0) }}">
+          <button type="submit" class="smallbtn danger" onclick="return confirm('Stop this pipeline? Completed leads remain saved.')">⏹ Stop</button>
+        </form>
+        {% elif latest_p.status == 'stopped' and latest_p.done_count < latest_p.total_count %}
+        <form method="post" action="/pipeline/{{ latest_p.id }}/resume">
+          <input type="hidden" name="redirect_to" value="{{ path }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id|default(0) }}">
+          <button type="submit" class="smallbtn">▶ Resume Remaining ({{ latest_p.total_count - latest_p.done_count }})</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function() {
+  const panel = document.getElementById('pipeline-panel');
+  if (!panel) return;
+  const wasActive = Number(panel.dataset.active || 0) > 0;
+  const redirectTo = panel.dataset.redirect || '/leads';
+  const campId = panel.dataset.campaignId || '0';
+  let sawActive = wasActive;
+
+  function renderControls(j) {
+    const box = document.getElementById('pipe-controls');
+    if (!box) return;
+    const hiddens = `<input type="hidden" name="redirect_to" value="${redirectTo}"><input type="hidden" name="campaign_id" value="${campId}">`;
+    if (j.status === 'queued' || j.status === 'running') {
+      box.innerHTML = `
+        <form method="post" action="/pipeline/${j.id}/pause">${hiddens}<button type="submit" class="smallbtn secondary">⏸ Pause</button></form>
+        <form method="post" action="/pipeline/${j.id}/stop">${hiddens}<button type="submit" class="smallbtn danger" onclick="return confirm('Stop this pipeline? Completed leads remain saved.')">⏹ Stop</button></form>
+      `;
+    } else if (j.status === 'paused' && j.remaining_count > 0) {
+      box.innerHTML = `
+        <form method="post" action="/pipeline/${j.id}/resume">${hiddens}<button type="submit" class="smallbtn">▶ Start / Resume</button></form>
+        <form method="post" action="/pipeline/${j.id}/stop">${hiddens}<button type="submit" class="smallbtn danger" onclick="return confirm('Stop this pipeline? Completed leads remain saved.')">⏹ Stop</button></form>
+      `;
+    } else if (j.status === 'stopped' && j.remaining_count > 0) {
+      box.innerHTML = `
+        <form method="post" action="/pipeline/${j.id}/resume">${hiddens}<button type="submit" class="smallbtn">▶ Resume Remaining (${j.remaining_count})</button></form>
+      `;
+    } else {
+      box.innerHTML = '';
+    }
+  }
+
+  async function pollPipeline() {
+    try {
+      const res = await fetch('/api/pipeline');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.jobs || !data.jobs.length) return;
+      const j = data.jobs[0];
+      const bar = document.getElementById('pipeline-bar');
+      const st = document.getElementById('pipe-status');
+      const lbl = document.getElementById('pipe-label');
+      const meta = document.getElementById('pipe-meta');
+      const cnt = document.getElementById('pipe-counts');
+      const fill = document.getElementById('pipe-fill');
+      const err = document.getElementById('pipe-err');
+      if (bar) bar.className = `pipebar status-box-${j.status}`;
+      if (st) { st.textContent = j.status.toUpperCase(); st.className = `pill status-${j.status}`; }
+      if (lbl) lbl.textContent = j.mode_label;
+      if (meta) meta.textContent = `Job #${j.id} · ${j.campaign_name}${j.current_lead ? ' · ' + j.current_lead : ''}`;
+      if (cnt) cnt.innerHTML = `${j.done_count} / ${j.total_count} done<small>${j.success_count} ok${j.failed_count ? ' · ' + j.failed_count + ' failed' : ''}</small>`;
+      const pct = j.total_count ? Math.round((j.done_count / j.total_count) * 100) : 0;
+      if (fill) fill.style.width = `${pct}%`;
+      if (err) err.textContent = j.error || '';
+      renderControls(j);
+      if (data.active_count > 0) {
+        sawActive = true;
+        setTimeout(pollPipeline, 2000);
+      } else if (sawActive && j.status === 'completed') {
+        setTimeout(() => window.location.reload(), 800);
+      }
+    } catch (e) {}
+  }
+  if (wasActive) setTimeout(pollPipeline, 1500);
+})();
+</script>
+{% endif %}

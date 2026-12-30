@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block head %}
+<link rel="stylesheet" href="/static/inbox.css">
+{% endblock %}
+{% block content %}
+<section class="panel inbox-panel">
+  <div class="panelhead">
+    <div>
+      <h3>Unified Inbox</h3>
+      <p>Manage all connected email accounts, replies, delivery events, and follow-ups in one Gmail-like view.</p>
+    </div>
+    <span class="pill">{{ accounts|length }} account{{ 's' if accounts|length != 1 else '' }}</span>
+  </div>
+
+  <div class="alert inbox-notice">
+    <strong>Spam &amp; Reputation Note:</strong> {{ spam_visibility_note }}
+  </div>
+
+  <div class="inbox-layout">
+    <aside class="inbox-sidebar">
+      <div class="inbox-label">Folders</div>
+      <nav class="inbox-folders" aria-label="Inbox folders">
+      {% for key, label in [('all','All Inboxes'),('inbox','Inbox'),('sent','Sent'),('replies','Replies'),('unread','Unread'),('bounced','Bounced'),('followups','Follow-ups')] %}
+      <button type="button" class="folder-btn {{ 'active' if key == 'all' else '' }}" data-folder="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">{{ label }}</button>
+      {% endfor %}
+      </nav>
+
+      <label class="inbox-label inbox-account-label" for="account-filter">Accounts</label>
+      <select id="account-filter" onchange="loadInbox()">
+        <option value="">All Accounts</option>
+        {% for a in accounts %}
+        <option value="{{ a.id }}">{{ a.sender_email }} ({{ a.unread_count }} unread)</option>
+        {% endfor %}
+      </select>
+    </aside>
+
+    <div class="inbox-content">
+      <div class="inbox-toolbar">
+        <input id="inbox-search" type="search" placeholder="Search subject, sender, recipient, or body..." aria-label="Search inbox">
+        <button type="button" class="smallbtn" onclick="loadInbox()">Search</button>
+        <button type="button" class="smallbtn secondary inbox-refresh" onclick="loadInbox()">Refresh</button>
+      </div>
+
+      <div id="inbox-list" class="tablewrap inbox-list">
+        <div class="empty">Loading messages...</div>
+      </div>
+
+      <div id="thread-view" class="thread-panel" hidden></div>
+    </div>
+  </div>
+</section>
+
+<script>
+let currentFolder = 'all';
+document.querySelectorAll('.folder-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentFolder = btn.dataset.folder;
+    document.querySelectorAll('.folder-btn').forEach(folderBtn => {
+      const selected = folderBtn === btn;
+      folderBtn.classList.toggle('active', selected);
+      folderBtn.setAttribute('aria-pressed', String(selected));
+    });
+    loadInbox();
+  });
+});
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadInbox() {
+  const accountId = document.getElementById('account-filter').value;
+  const q = document.getElementById('inbox-search').value;
+  const params = new URLSearchParams({ folder: currentFolder, q });
+  if (accountId) params.set('account_id', accountId);
+  const res = await fetch(`/api/inbox/messages?${params.toString()}`);
+  const data = await res.json();
+  const list = document.getElementById('inbox-list');
+  if (!data.messages || !data.messages.length) {
+    list.innerHTML = '<div class="empty">No messages in this view yet.</div>';
+    return;
+  }
+  list.innerHTML = `
+    <table>
+    <thead><tr><th>ACCOUNT</th><th>FROM / TO</th><th>SUBJECT</th><th>DELIVERY</th><th>REPLY</th></tr></thead>
+    <tbody>
+      ${data.messages.map(m => `
+      <tr class="${m.is_read ? '' : 'unread'}" ${m.thread_id ? `tabindex="0" role="button" onclick="openThread(${m.thread_id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openThread(${m.thread_id})}"` : ''}>
+          <td><small>${esc(m.sender_account_email || '—')}</small></td>
+          <td><small>${m.direction === 'inbound' ? esc(m.sender_email) : 'To: ' + esc(m.recipient_email)}</small></td>
+          <td><b>${esc(m.subject || '(No subject)')}</b><small class="message-snippet">${esc(m.snippet)}</small></td>
+          <td><span class="pill">${esc(m.delivery_status)}</span></td>
+          <td><span class="pill">${esc(m.reply_status)}</span></td>
+        </tr>
+      `).join('')}
+    </tbody>
+    </table>
+  `;
+}
+
+async function openThread(threadId) {
+  const res = await fetch(`/api/inbox/threads/${threadId}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  const box = document.getElementById('thread-view');
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="thread-heading">
+      <div>
+        <span class="inbox-label">Conversation</span>
+        <h4>${esc(data.thread.subject || '(No subject)')}</h4>
+      </div>
+      <button type="button" class="smallbtn secondary" onclick="document.getElementById('thread-view').hidden=true">Close</button>
+    </div>
+    ${data.messages.map(m => `
+      <div class="thread-message">
+        <div class="thread-meta">
+          <b>${esc(m.sender_email)}</b><span>to ${esc(m.recipient_email)}</span><span class="pill">${esc(m.delivery_status)}</span>
+        </div>
+        <p>${esc(m.body)}</p>
+      </div>
+    `).join('')}
+  `;
+}
+
+document.addEventListener('DOMContentLoaded', loadInbox);
+</script>
+{% endblock %}

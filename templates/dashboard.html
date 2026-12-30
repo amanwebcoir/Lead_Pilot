@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="hero">
+  <div>
+    <span class="eyebrow">GOOGLE MAPS SCRAPING · AI ENRICHMENT · INTELLIGENCE · OUTREACH</span>
+    <h2>Turn Google Maps data into<br><em>qualified opportunities.</em></h2>
+    <p>Run up to {{ max_workers }} Google Maps campaigns in parallel, then run AI Enrichment, Audit, and Outreach for every lead in one click.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+      <a class="btn" href="/sources">Open Google Maps scraper ↗</a>
+      {% if stats.leads %}
+      <form method="post" action="/pipeline/run" style="margin:0">
+        <input type="hidden" name="mode" value="full">
+        <input type="hidden" name="scope" value="all">
+        <input type="hidden" name="redirect_to" value="/leads">
+        <button type="submit" class="btn secondary" style="margin:0">⚡ Run All-in-One AI on all {{ stats.leads }} leads</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <div class="heroorb">LP<span>AI</span></div>
+</section>
+{% if active_jobs %}
+<div class="alert success">⚡ {{ active_jobs }} Google Maps scrape job{{ 's are' if active_jobs != 1 else ' is' }} running right now. <a href="/sources">View live progress →</a></div>
+{% endif %}
+{% if active_pipelines %}
+<div class="alert success">🤖 {{ active_pipelines }} AI pipeline job{{ 's are' if active_pipelines != 1 else ' is' }} running right now. <a href="/leads">View live progress →</a></div>
+{% endif %}
+<div class="stats">
+  {% for label, key in [('Campaigns', 'campaigns'), ('Google Maps leads', 'leads'), ('Analysed', 'analysed'), ('Drafts ready', 'drafts')] %}
+  <div class="stat">
+    <small>{{ label }}</small>
+    <strong>{{ stats[key] }}</strong>
+    <span>Across your workspace</span>
+  </div>
+  {% endfor %}
+</div>
+<section class="panel">
+  <div class="panelhead"><div><h3>Operations</h3><p>Live totals from the application database</p></div></div>
+  <div class="stats">
+    {% for label, value in [('Successful leads', stats.successful), ('Pending leads', stats.pending), ('Rejected leads', stats.rejected), ('Duplicates', stats.duplicates), ('Failed leads', stats.failed), ('Completed jobs', operational.completed_jobs), ('Failed jobs', operational.failed_jobs), ('Active email campaigns', operational.active_email_campaigns), ('AI requests', operational.ai_requests)] %}
+    <div class="stat"><small>{{ label }}</small><strong>{{ value }}</strong></div>
+    {% endfor %}
+    <div class="stat"><small>SMTP failures</small><strong>{{ operational.smtp_failures }}</strong><span>Queued {{ operational.smtp_queue.get('pending', 0) + operational.smtp_queue.get('retry_scheduled', 0) }} · Sending {{ operational.smtp_queue.get('processing', 0) }} · Sent {{ operational.smtp_queue.get('sent', 0) }}</span></div>
+    <div class="stat"><small>Estimated AI cost</small><strong>${{ '%.4f'|format(operational.ai_cost) }}</strong><span>Stored usage totals</span></div>
+  </div>
+  <div class="tablewrap"><table><tr><th>SMTP SENDER</th><th>HEALTH</th><th>SENT</th><th>FAILED</th><th>AI PROVIDER</th><th>AI HEALTH</th></tr>
+    {% set rows = operational.senders|length if operational.senders|length > operational.ai_health|length else operational.ai_health|length %}
+    {% for index in range(rows) %}<tr>
+      {% if index < operational.senders|length %}{% set sender = operational.senders[index] %}<td>{{ sender.sender_email }}</td><td>{{ sender.health_status }}</td><td>{{ sender.total_sent }}</td><td>{{ sender.total_failed }}</td>{% else %}<td>—</td><td>—</td><td>—</td><td>—</td>{% endif %}
+      {% if index < operational.ai_health|length %}{% set provider = operational.ai_health[index] %}<td>{{ provider.provider_name }}</td><td>{{ provider.health_status }}</td>{% else %}<td>—</td><td>—</td>{% endif %}
+    </tr>{% else %}<tr><td colspan="6">No SMTP senders or AI health checks recorded yet.</td></tr>{% endfor %}
+  </table></div>
+</section>
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Recent prospects</h3>
+      <p>Latest leads scraped from Google Maps</p>
+    </div>
+    <a href="/leads">View all →</a>
+  </div>
+  {% if recent %}
+  <div class="tablewrap">
+    <table>
+      <tr>
+        <th>BUSINESS</th>
+        <th>CAMPAIGN</th>
+        <th>RATING</th>
+        <th>STATUS</th>
+        <th>SCORE</th>
+      </tr>
+      {% for x in recent %}
+      <tr>
+        <td><b>{{ x.business_name }}</b><small>{{ x.phone or x.website or x.address or '—' }}</small></td>
+        <td>{{ x.campaign.name }}</td>
+        <td>{% if x.rating %}{{ "%.1f"|format(x.rating) }} ★{% if x.reviews %} ({{ x.reviews }}){% endif %}{% else %}—{% endif %}</td>
+        <td><span class="pill">{{ x.status }}</span></td>
+        <td>{{ x.score or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">No leads yet. Create campaigns and run the Google Maps scraper to get started.</div>
+  {% endif %}
+</section>
+{% endblock %}

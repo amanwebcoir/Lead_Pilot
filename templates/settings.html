@@ -1,0 +1,843 @@
+{% extends 'base.html' %}
+{% block content %}
+
+{# ── SMTP Email Infrastructure ───────────────────────────────────────── #}
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>SMTP Email Infrastructure</h3>
+      <p>Configure multiple SMTP accounts with round-robin load balancing, rate limits, and health monitoring.</p>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:12px;margin-bottom:16px">
+    <button class="smallbtn" onclick="showAddSenderForm()">+ Add SMTP Account</button>
+    <button class="smallbtn secondary" onclick="showCsvImportForm()">📥 Import from CSV</button>
+  </div>
+
+  {# Add single sender form (initially hidden) #}
+  <details id="add-sender-form" style="margin-bottom:16px">
+    <summary>➕ Add Single SMTP Account</summary>
+    <form style="margin-top:12px;padding:12px;background:#f9f9f9;border-radius:8px" onsubmit="addSmtpSender(event, this)">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div>
+          <label>SMTP Host *</label>
+          <input type="text" name="smtp_host" placeholder="smtp.gmail.com" required>
+        </div>
+        <div>
+          <label>SMTP Port (default 587)</label>
+          <input type="number" name="smtp_port" value="587" min="1" max="65535">
+        </div>
+        <div>
+          <label>Encryption Type *</label>
+          <select name="encryption_type" required>
+            <option value="starttls">STARTTLS (default)</option>
+            <option value="ssl">SSL/TLS</option>
+            <option value="none">None</option>
+          </select>
+        </div>
+        <div>
+          <label>Username *</label>
+          <input type="text" name="username" placeholder="your-email@gmail.com" required>
+        </div>
+        <div>
+          <label>Password / App Password *</label>
+          <input type="password" name="password" placeholder="••••••••••" required>
+        </div>
+        <div>
+          <label>Display Name</label>
+          <input type="text" name="sender_name" placeholder="Your Company">
+        </div>
+        <div>
+          <label>Sender Email *</label>
+          <input type="email" name="sender_email" placeholder="noreply@example.com" required>
+        </div>
+        <div>
+          <label>Priority (lower = tried first)</label>
+          <input type="number" name="priority" value="100" min="1" max="9999">
+        </div>
+        <div>
+          <label>Hourly Limit</label>
+          <input type="number" name="hourly_limit" value="100" min="1">
+        </div>
+        <div>
+          <label>Daily Limit</label>
+          <input type="number" name="daily_limit" value="1000" min="1">
+        </div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button type="submit" class="smallbtn">Test & Add Account</button>
+        <button type="button" class="smallbtn secondary" onclick="document.getElementById('add-sender-form').removeAttribute('open')">Cancel</button>
+      </div>
+    </form>
+  </details>
+
+  {# CSV import form (initially hidden) #}
+  <details id="csv-import-form" style="margin-bottom:16px">
+    <summary>📥 Bulk Import from CSV</summary>
+    <form style="margin-top:12px;padding:12px;background:#f9f9f9;border-radius:8px" onsubmit="importSmtpCsv(event, this)">
+      <p class="muted">CSV format (header row required):<br>
+      <code style="font-size:11px">smtp_host,smtp_port,encryption_type,username,password,sender_name,sender_email,hourly_limit,daily_limit</code></p>
+      <textarea name="csv_content" placeholder="smtp.gmail.com,587,starttls,user@gmail.com,password,Company,noreply@company.com,100,1000" style="width:100%;height:150px;font-family:monospace;font-size:12px"></textarea>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button type="submit" class="smallbtn">Import Accounts</button>
+        <button type="button" class="smallbtn secondary" onclick="document.getElementById('csv-import-form').removeAttribute('open')">Cancel</button>
+      </div>
+    </form>
+  </details>
+
+  {# SMTP Senders List #}
+  <div id="smtp-senders-list">
+    <div class="empty">Loading SMTP accounts…</div>
+  </div>
+  <div style="margin-top:20px">
+    <h4>Provider quota pauses</h4>
+    <p class="muted">A daily quota response pauses all SMTP delivery to prevent account rotation from bypassing provider limits. Resume only after the provider quota has reset.</p>
+    <div id="smtp-quota-pauses">
+      {% if smtp_quota_pauses %}
+      <div class="tablewrap">
+        <table>
+          <tr><th>SENDER</th><th>TYPE</th><th>PAUSED</th><th>ACTION</th></tr>
+          {% for pause in smtp_quota_pauses %}
+          <tr>
+            <td>{{ pause.sender_label }}</td>
+            <td>{{ pause.sender_kind }}</td>
+            <td>{{ pause.paused_at or '—' }}</td>
+            <td><button class="smallbtn secondary" onclick="resumeQuotaPause({{ pause.id }}, this)">Resume after quota reset</button></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}
+      <div class="empty">No active provider quota pauses.</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{# ── System Configuration ─────────────────────────────────────────── #}
+<section class="panel">
+  <h3>System configuration</h3>
+  <p>Connection status is read from your local <code>.env</code> file. Add or edit keys there and restart the server.</p>
+  <div class="settingsgrid">
+    <div class="setting">
+      <span>Database</span>
+      <b class="{{ 'ok' if db_ok else 'warn' }}">● {{ 'Connected' if db_ok else 'Connection failed' }}</b>
+      <small>{{ db_error or db_url_display }}</small>
+    </div>
+    <div class="setting">
+      <span>Google Maps (Serper Maps API)</span>
+      <b class="{{ 'ok' if serper else 'warn' }}">● {{ 'API key configured' if serper else 'API key missing' }}</b>
+      <small>Parallel workers: {{ max_workers }} campaigns</small>
+    </div>
+    <div class="setting">
+      <span>Groq environment fallback</span>
+      <b class="{{ 'ok' if groq else 'warn' }}">● {{ 'API key set in .env' if groq else 'Not configured in .env' }}</b>
+      <small>Fallback model: {{ model }}</small>
+    </div>
+  </div>
+  <hr>
+  <h3>Environment variables</h3>
+  <pre>GROQ_API_KEY=your_key
+GROQ_MODEL=openai/gpt-oss-20b
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=gemma4:e4b
+OLLAMA_API_KEY=your_key_if_required
+# Groq is tried first; Ollama is the local fallback.</pre>
+  {% if env_ai_providers %}
+  <h4>Environment LLM providers</h4>
+  <div class="tablewrap">
+    <table>
+      <tr><th>PROVIDER</th><th>API KEYS</th><th>MODELS</th></tr>
+      {% for provider in env_ai_providers %}
+      <tr>
+        <td>{{ provider.display_name }}</td>
+        <td>{{ provider.api_key_count }} configured (values hidden)</td>
+        <td>{{ provider.models|join(', ') }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No supported environment LLM key/model pairs detected. Set them in <code>.env</code> and restart LeadPilot.</p>
+  {% endif %}
+  <p class="muted">Single-company deployment. Leads are scraped exclusively from Google Maps. Keep <code>.env</code> private and do not commit API keys.</p>
+</section>
+
+{# ── AI Usage Stats (last 24 h) ───────────────────────────────────── #}
+{% if ai_stats and ai_stats.total %}
+<section class="panel">
+  <h3>AI usage — last 24 hours</h3>
+  <div class="stats" style="grid-template-columns:repeat(5,1fr)">
+    <div class="stat">
+      <small>Total requests</small>
+      <strong>{{ ai_stats.total }}</strong>
+    </div>
+    <div class="stat">
+      <small>Successful</small>
+      <strong style="color:#1a9b68">{{ ai_stats.success }}</strong>
+    </div>
+    <div class="stat">
+      <small>Failed</small>
+      <strong style="color:{% if ai_stats.failed %}#c64b4b{% else %}#1a9b68{% endif %}">{{ ai_stats.failed }}</strong>
+    </div>
+    <div class="stat">
+      <small>Fallback used</small>
+      <strong>{{ ai_stats.fallback_count }}</strong>
+    </div>
+    <div class="stat">
+      <small>Avg latency</small>
+      <strong>{{ ai_stats.avg_time_ms }}ms</strong>
+    </div>
+  </div>
+  {% if ai_stats.by_provider %}
+  <div style="margin-top:12px">
+    <table>
+      <tr><th>PROVIDER</th><th>REQUESTS</th><th>SUCCESS</th><th>RATE</th></tr>
+      {% for pname, pdata in ai_stats.by_provider.items() %}
+      <tr>
+        <td><b>{{ pname }}</b></td>
+        <td>{{ pdata.total }}</td>
+        <td>{{ pdata.success }}</td>
+        <td>{% if pdata.total %}{{ (pdata.success * 100 // pdata.total) }}%{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if recent_ai_logs %}
+<section class="panel">
+  <h3>Recent AI requests</h3>
+  <p class="muted">Request metadata only; prompts, API keys, and raw provider errors are not displayed.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>TIME</th><th>PROVIDER</th><th>MODEL</th><th>TASK</th><th>SOURCE</th><th>RESULT</th><th>ATTEMPTS</th><th>LATENCY</th></tr>
+      {% for log in recent_ai_logs %}
+      <tr>
+        <td><small>{{ log.timestamp }}</small></td>
+        <td>{{ log.provider }}</td>
+        <td><code>{{ log.model }}</code></td>
+        <td>{{ log.task }}</td>
+        <td>{{ '.env' if log.source == 'environment' else 'Settings' }}</td>
+        <td>
+          <span class="pill {{ 'status-completed' if log.success else 'status-failed' }}">
+            {{ 'SUCCESS' if log.success else (log.error_category or 'FAILED')|upper }}
+          </span>
+        </td>
+        <td>{{ log.attempts }}</td>
+        <td>{{ log.execution_time_ms }}ms</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{# ── Active Fallback Chain Preview ────────────────────────────────── #}
+<section class="panel" id="chain-section">
+  <div class="panelhead">
+    <div>
+      <h3>Active fallback chain</h3>
+      <p>Priority-ordered list of provider → key → model slots that will be tried for general AI tasks right now.</p>
+    </div>
+    <button class="smallbtn secondary" onclick="refreshChain()">↻ Refresh</button>
+  </div>
+  <div id="chain-list">
+    <div class="empty">Loading…</div>
+  </div>
+</section>
+
+{# ── AI Provider Manager ───────────────────────────────────────────── #}
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>AI Provider Manager</h3>
+      <p>Database-backed provider configuration is used only when no complete LLM key/model pair is configured in <code>.env</code>.</p>
+    </div>
+  </div>
+  {% if env_ai_providers %}
+  <p class="muted">Environment configuration is active. The database provider entries below are preserved but ignored until the environment provider/model settings are removed.</p>
+  {% endif %}
+
+  {% if ai_providers %}
+  {% for prov in ai_providers %}
+  <div class="leadcard" id="prov-{{ prov.id }}" style="margin-bottom:16px">
+    {# Provider header #}
+    <div class="panelhead">
+      <div>
+        <b>{{ prov.display_name }}</b>
+        <small style="color:var(--muted)">{{ prov.base_url }}</small>
+      </div>
+      <div class="rowactions">
+        <span class="pill {% if not prov.enabled %}danger{% elif prov.enabled_keys > 0 and prov.healthy_keys > 0 %}status-completed{% else %}status-idle{% endif %}">
+          {{ 'DISABLED' if not prov.enabled else ('ACTIVE' if prov.healthy_keys > 0 else 'NO HEALTHY KEYS') }}
+        </span>
+        <span class="pill">Priority {{ prov.priority }}</span>
+        {# Toggle enabled #}
+        <form method="post" action="/api/ai/providers/{{ prov.id }}/toggle" style="margin:0" onsubmit="submitJsonForm(event, this)">
+          <input type="hidden" name="enabled" value="{{ 'false' if prov.enabled else 'true' }}">
+          <button type="submit" class="smallbtn {{ 'danger' if prov.enabled else 'secondary' }}">
+            {{ 'Disable' if prov.enabled else 'Enable' }}
+          </button>
+        </form>
+        {# Change priority #}
+        <form method="post" action="/api/ai/providers/{{ prov.id }}/priority" style="margin:0;display:flex;gap:4px" onsubmit="submitJsonForm(event, this)">
+          <input type="number" name="priority" value="{{ prov.priority }}" min="1" max="9999" style="width:60px;padding:6px">
+          <button type="submit" class="smallbtn secondary">Set</button>
+        </form>
+      </div>
+    </div>
+
+    {# Stats row #}
+    <div style="display:flex;gap:16px;margin:8px 0;font-size:11px;color:var(--muted)">
+      <span>Keys: <b>{{ prov.enabled_keys }}/{{ prov.total_keys }} enabled</b>, {{ prov.healthy_keys }} healthy</span>
+      <span>Models: <b>{{ prov.enabled_models }}/{{ prov.total_models }} enabled</b></span>
+    </div>
+
+    {# Keys table #}
+    <details open>
+      <summary>API Keys ({{ prov['keys']|length }})</summary>
+      {% if prov['keys'] %}
+      <div class="tablewrap" style="margin-top:8px">
+        <table>
+          <tr>
+            <th>NAME</th><th>MASKED KEY</th><th>PRIORITY</th><th>HEALTH</th><th>LAST SUCCESS</th><th>LAST ERROR</th><th>ACTIONS</th>
+          </tr>
+          {% for k in prov['keys'] %}
+          <tr>
+            <td><b>{{ k.friendly_name or '—' }}</b></td>
+            <td><code style="font-size:11px">{{ k.masked_key }}</code></td>
+            <td>{{ k.priority }}</td>
+            <td>
+              <span class="pill
+                {% if not k.enabled %}status-idle
+                {% elif k.health_status == 'healthy' %}status-completed
+                {% elif k.health_status == 'failed' %}status-failed
+                {% elif k.in_cooldown %}status-paused
+                {% else %}status-idle{% endif %}">
+                {{ 'DISABLED' if not k.enabled else ('COOLDOWN' if k.in_cooldown else k.health_status|upper) }}
+              </span>
+            </td>
+            <td><small>{{ k.last_success_at[:16] if k.last_success_at else '—' }}</small></td>
+            <td><small>{{ k.last_error_category or '—' }}</small></td>
+            <td class="rowactions">
+              {# Toggle key #}
+              <form method="post" action="/api/ai/keys/{{ k.id }}/toggle" style="margin:0" onsubmit="submitJsonForm(event, this)">
+                <input type="hidden" name="enabled" value="{{ 'false' if k.enabled else 'true' }}">
+                <button class="smallbtn {{ 'danger' if k.enabled else 'secondary' }}">
+                  {{ 'Disable' if k.enabled else 'Enable' }}
+                </button>
+              </form>
+              {# Test key #}
+              <button class="smallbtn secondary" onclick="testKey({{ k.id }}, this)">Test</button>
+              {# Delete key #}
+              <button class="smallbtn danger" onclick="deleteKey({{ k.id }}, this)" title="Delete key permanently">✕</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}
+      <div class="empty" style="padding:12px">No keys configured for this provider.</div>
+      {% endif %}
+      {# Add key form #}
+      <details style="margin-top:10px">
+        <summary>+ Add API Key</summary>
+        <form style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end" onsubmit="addKey(event, this, {{ prov.id }})">
+          <div>
+            <label>Friendly name</label>
+            <input type="text" name="friendly_name" placeholder="e.g. Key 1" style="width:150px">
+          </div>
+          <div>
+            <label>API Key *</label>
+            <input type="password" name="api_key" placeholder="sk-..." required style="width:260px">
+          </div>
+          <div>
+            <label>Priority</label>
+            <input type="number" name="priority" value="100" min="1" max="9999" style="width:70px">
+          </div>
+          <button type="submit" class="smallbtn">Add Key</button>
+        </form>
+      </details>
+    </details>
+
+    {# Models table #}
+    <details open style="margin-top:10px">
+      <summary>Models ({{ prov.models|length }})</summary>
+      {% if prov.models %}
+      <div class="tablewrap" style="margin-top:8px">
+        <table>
+          <tr>
+            <th>MODEL ID</th><th>DISPLAY NAME</th><th>PRIORITY</th><th>MAX TOKENS</th><th>CAPABILITIES</th><th>HEALTH</th><th>ACTIONS</th>
+          </tr>
+          {% for m in prov.models %}
+          <tr>
+            <td><code style="font-size:11px">{{ m.model_id }}</code></td>
+            <td>{{ m.display_name or '—' }}</td>
+            <td>{{ m.priority }}</td>
+            <td>{{ m.max_tokens }}</td>
+            <td>
+              {% for cap in m.capabilities %}
+              <span class="pill" style="margin:1px">{{ cap }}</span>
+              {% endfor %}
+            </td>
+            <td>
+              <span class="pill
+                {% if not m.enabled %}status-idle
+                {% elif m.health_status == 'healthy' %}status-completed
+                {% elif m.health_status == 'failed' %}status-failed
+                {% elif m.in_cooldown %}status-paused
+                {% else %}status-idle{% endif %}">
+                {{ 'DISABLED' if not m.enabled else ('COOLDOWN' if m.in_cooldown else m.health_status|upper) }}
+              </span>
+            </td>
+            <td class="rowactions">
+              <form method="post" action="/api/ai/models/{{ m.id }}/toggle" style="margin:0" onsubmit="submitJsonForm(event, this)">
+                <input type="hidden" name="enabled" value="{{ 'false' if m.enabled else 'true' }}">
+                <button class="smallbtn {{ 'danger' if m.enabled else 'secondary' }}">
+                  {{ 'Disable' if m.enabled else 'Enable' }}
+                </button>
+              </form>
+              <button class="smallbtn danger" onclick="deleteModel({{ m.id }}, this)" title="Delete model">✕</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% else %}
+      <div class="empty" style="padding:12px">No models configured for this provider.</div>
+      {% endif %}
+      {# Add model form #}
+      <details style="margin-top:10px">
+        <summary>+ Add Model</summary>
+        <form style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end" onsubmit="addModel(event, this, {{ prov.id }})">
+          <div>
+            <label>Model ID *</label>
+            <input type="text" name="model_id" placeholder="e.g. llama-3.3-70b-versatile" required style="width:260px">
+          </div>
+          <div>
+            <label>Display name</label>
+            <input type="text" name="display_name" placeholder="optional" style="width:160px">
+          </div>
+          <div>
+            <label>Priority</label>
+            <input type="number" name="priority" value="100" min="1" max="9999" style="width:70px">
+          </div>
+          <div>
+            <label>Max tokens</label>
+            <input type="number" name="max_tokens" value="4096" min="256" max="131072" style="width:90px">
+          </div>
+          <div>
+            <label>Capabilities (JSON)</label>
+            <input type="text" name="capabilities" value='["chat"]' style="width:160px">
+          </div>
+          <button type="submit" class="smallbtn">Add Model</button>
+        </form>
+      </details>
+    </details>
+  </div>
+  {% endfor %}
+
+  {% else %}
+  <div class="empty">No providers found. This should not happen — restart the server to seed default providers.</div>
+  {% endif %}
+</section>
+
+{# ── Toast notification ───────────────────────────────────────────── #}
+<div id="toast" style="position:fixed;bottom:24px;right:24px;padding:12px 18px;border-radius:8px;font-size:12px;font-weight:600;display:none;z-index:999"></div>
+
+<script>
+// ---- Utility: HTML escape for safe innerHTML insertion ------------------
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ---- Utility: show toast ------------------------------------------------
+function showToast(msg, ok) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = ok ? '#eaf8f1' : '#fff0f0';
+  t.style.color = ok ? '#16794f' : '#c64b4b';
+  t.style.border = ok ? '1px solid #b6e4cc' : '1px solid #f1c0c0';
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 3500);
+}
+
+// ---- Generic: POST a form as JSON, reload on success -------------------
+async function submitJsonForm(evt, form) {
+  evt.preventDefault();
+  const data = new FormData(form);
+  try {
+    const res = await fetch(form.action, { method: 'POST', body: data });
+    const json = await res.json();
+    if (json.ok || json.success) {
+      showToast('Saved.', true);
+      setTimeout(() => location.reload(), 600);
+    } else {
+      showToast(json.error || 'Error.', false);
+    }
+  } catch (e) {
+    showToast('Request failed: ' + e, false);
+  }
+}
+
+// ---- Add API key --------------------------------------------------------
+async function addKey(evt, form, providerId) {
+  evt.preventDefault();
+  const data = new FormData(form);
+  data.set('provider_id', providerId);
+  try {
+    const res = await fetch('/api/ai/keys', { method: 'POST', body: data });
+    const json = await res.json();
+    if (json.ok) {
+      showToast('Key added.', true);
+      setTimeout(() => location.reload(), 600);
+    } else {
+      showToast(json.error || 'Error adding key.', false);
+    }
+  } catch (e) {
+    showToast('Request failed: ' + e, false);
+  }
+}
+
+// ---- Add model ----------------------------------------------------------
+async function addModel(evt, form, providerId) {
+  evt.preventDefault();
+  const data = new FormData(form);
+  data.set('provider_id', providerId);
+  try {
+    const res = await fetch('/api/ai/models', { method: 'POST', body: data });
+    const json = await res.json();
+    if (json.ok) {
+      showToast('Model added.', true);
+      setTimeout(() => location.reload(), 600);
+    } else {
+      showToast(json.error || 'Error adding model.', false);
+    }
+  } catch (e) {
+    showToast('Request failed: ' + e, false);
+  }
+}
+
+// ---- Test key -----------------------------------------------------------
+async function testKey(keyId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Testing…';
+  try {
+    const res = await fetch(`/api/ai/keys/${keyId}/test`, { method: 'POST' });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`✓ Key OK · model: ${json.model_tested} · "${json.response_preview}"`, true);
+    } else {
+      showToast(`✗ ${json.error_category || 'error'}: ${json.error}`, false);
+    }
+  } catch (e) {
+    showToast('Test request failed: ' + e, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test';
+    setTimeout(() => location.reload(), 1200);
+  }
+}
+
+// ---- Delete key ---------------------------------------------------------
+async function deleteKey(keyId, btn) {
+  if (!confirm('Delete this API key permanently?')) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/ai/keys/${keyId}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.ok) {
+      showToast('Key deleted.', true);
+      setTimeout(() => location.reload(), 500);
+    } else {
+      showToast(json.error || 'Error.', false);
+      btn.disabled = false;
+    }
+  } catch (e) {
+    showToast('Request failed: ' + e, false);
+    btn.disabled = false;
+  }
+}
+
+// ---- Delete model -------------------------------------------------------
+async function deleteModel(modelId, btn) {
+  if (!confirm('Delete this model entry?')) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/ai/models/${modelId}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.ok) {
+      showToast('Model deleted.', true);
+      setTimeout(() => location.reload(), 500);
+    } else {
+      showToast(json.error || 'Error.', false);
+      btn.disabled = false;
+    }
+  } catch (e) {
+    showToast('Request failed: ' + e, false);
+    btn.disabled = false;
+  }
+}
+
+// ---- Fallback chain preview ---------------------------------------------
+async function refreshChain() {
+  const list = document.getElementById('chain-list');
+  list.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const res = await fetch('/api/ai/chain?task_type=general');
+    const data = await res.json();
+    const chain = data.chain || [];
+    if (!chain.length) {
+      list.innerHTML = '<div class="empty">No active slots — add API keys to a provider above.</div>';
+      return;
+    }
+    list.innerHTML = `
+      <div class="tablewrap">
+        <table>
+          <tr><th>#</th><th>PROVIDER</th><th>CONFIG SOURCE</th><th>MODEL</th><th>CAPABILITIES</th></tr>
+          ${chain.map(s => `
+            <tr>
+              <td><b>${escapeHtml(s.step)}</b></td>
+              <td>${escapeHtml(s.display_name)}</td>
+              <td><code>${escapeHtml(s.source === 'environment' ? '.env' : 'Settings')}</code></td>
+              <td><code style="font-size:11px">${escapeHtml(s.model_id)}</code></td>
+              <td>${(s.capabilities || []).map(c => `<span class="pill" style="margin:1px">${escapeHtml(c)}</span>`).join('')}</td>
+            </tr>
+          `).join('')}
+        </table>
+      </div>`;
+  } catch (e) {
+    list.innerHTML = `<div class="empty">Failed to load chain: ${escapeHtml(e)}</div>`;
+  }
+}
+
+// Auto-load chain on page ready
+document.addEventListener('DOMContentLoaded', refreshChain);
+
+// ---- SMTP Account Management ───────────────────────────────────────
+
+function showAddSenderForm() {
+  document.getElementById('add-sender-form').setAttribute('open', 'open');
+}
+
+function showCsvImportForm() {
+  document.getElementById('csv-import-form').setAttribute('open', 'open');
+}
+
+async function loadSmtpSenders() {
+  const list = document.getElementById('smtp-senders-list');
+  try {
+    const res = await fetch('/api/email/senders?limit=100');
+    const data = await res.json();
+    const senders = data.senders || [];
+    
+    if (!senders.length) {
+      list.innerHTML = '<div class="empty">No SMTP accounts configured yet. Add your first account above.</div>';
+      return;
+    }
+    
+    list.innerHTML = `
+      <div class="tablewrap">
+        <table>
+          <tr>
+            <th>SENDER EMAIL</th>
+            <th>SMTP HOST</th>
+            <th>STATUS</th>
+            <th>HEALTH</th>
+            <th>SENT / FAILED</th>
+            <th>LIMITS</th>
+            <th>ACTIONS</th>
+          </tr>
+          ${senders.map(s => `
+            <tr id="sender-${escapeHtml(s.id)}">
+              <td><b>${escapeHtml(s.sender_email)}</b></td>
+              <td><code style="font-size:11px">${escapeHtml(s.smtp_host)}:${escapeHtml(s.smtp_port)}</code></td>
+              <td>
+                <span class="pill ${s.production_active ? 'status-completed' : 'status-idle'}">
+                  ${s.production_active ? 'ACTIVE' : 'INACTIVE'}
+                </span>
+              </td>
+              <td>
+                <span class="pill ${
+                  s.health_status === 'healthy' ? 'status-completed' :
+                  s.health_status === 'warning' ? 'status-paused' :
+                  'status-idle'
+                }">
+                  ${escapeHtml(s.health_status.toUpperCase())}
+                </span>
+              </td>
+              <td><small>${escapeHtml(s.total_sent)} sent / ${escapeHtml(s.total_failed)} failed</small></td>
+              <td><small>${escapeHtml(s.hourly_limit)}/h · ${escapeHtml(s.daily_limit)}/d</small></td>
+              <td class="rowactions">
+                <button class="smallbtn secondary" onclick="testSender(${s.id}, this)">Test</button>
+                <button class="smallbtn secondary" onclick="toggleSenderActive(${s.id}, ${s.production_active}, this)">
+                  ${s.production_active ? 'Deactivate' : 'Activate'}
+                </button>
+                <button class="smallbtn danger" onclick="deleteSender(${s.id}, this)">Delete</button>
+              </td>
+            </tr>
+          `).join('')}
+        </table>
+      </div>`;
+  } catch (e) {
+    list.innerHTML = `<div class="empty">Error loading SMTP accounts: ${escapeHtml(e)}</div>`;
+  }
+}
+
+async function addSmtpSender(evt, form) {
+  evt.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  btn.textContent = 'Testing connection…';
+  
+  const data = new FormData(form);
+  try {
+    const res = await fetch('/api/email/senders', { method: 'POST', body: data });
+    const json = await res.json();
+    
+    if (json.ok) {
+      showToast('✓ SMTP account added and tested successfully', true);
+      form.reset();
+      document.getElementById('add-sender-form').removeAttribute('open');
+      setTimeout(() => loadSmtpSenders(), 500);
+    } else {
+      showToast(`✗ Error: ${json.error}`, false);
+    }
+  } catch (e) {
+    showToast(`Request failed: ${e}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test & Add Account';
+  }
+}
+
+async function importSmtpCsv(evt, form) {
+  evt.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  btn.textContent = 'Importing…';
+  
+  const data = new FormData(form);
+  try {
+    const res = await fetch('/api/email/senders/import', { method: 'POST', body: data });
+    const json = await res.json();
+    
+    const imported = json.imported || 0;
+    const errors = json.errors || [];
+    
+    if (imported > 0) {
+      showToast(`✓ Imported ${imported} SMTP account(s)${errors.length ? ` (${errors.length} errors)` : ''}`, true);
+      form.reset();
+      document.getElementById('csv-import-form').removeAttribute('open');
+      setTimeout(() => loadSmtpSenders(), 500);
+    } else {
+      showToast(`✗ Import failed: ${errors[0] || 'No valid rows'}`, false);
+    }
+    
+    if (errors.length) {
+      console.log('CSV Import Errors:', errors);
+    }
+  } catch (e) {
+    showToast(`Request failed: ${e}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Import Accounts';
+  }
+}
+
+async function testSender(senderId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Testing…';
+  
+  try {
+    const res = await fetch(`/api/email/senders/${senderId}/test`, { method: 'POST' });
+    const json = await res.json();
+    
+    if (json.ok) {
+      showToast('✓ Connection successful', true);
+      setTimeout(() => loadSmtpSenders(), 500);
+    } else {
+      showToast(`✗ Test failed: ${json.error}`, false);
+    }
+  } catch (e) {
+    showToast(`Request failed: ${e}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Test';
+  }
+}
+
+async function toggleSenderActive(senderId, currentActive, btn) {
+  btn.disabled = true;
+  
+  try {
+    const data = new FormData();
+    data.append('production_active', !currentActive);
+    const res = await fetch(`/api/email/senders/${senderId}/update`, { method: 'POST', body: data });
+    
+    if (res.ok) {
+      showToast(`✓ ${!currentActive ? 'Activated' : 'Deactivated'}`, true);
+      setTimeout(() => loadSmtpSenders(), 300);
+    } else {
+      const result = await res.json();
+      throw new Error(result.error || 'Failed to update sender');
+    }
+  } catch (e) {
+    showToast(`Request failed: ${e.message || e}`, false);
+    btn.disabled = false;
+  }
+}
+
+async function deleteSender(senderId, btn) {
+  if (!confirm('Delete this SMTP account permanently?')) return;
+  
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/email/senders/${senderId}/delete`, { method: 'POST' });
+    const json = await res.json();
+    
+    if (json.ok) {
+      showToast('✓ Account deleted', true);
+      setTimeout(() => loadSmtpSenders(), 300);
+    } else {
+      showToast(`✗ Error: ${json.error}`, false);
+      btn.disabled = false;
+    }
+  } catch (e) {
+    showToast(`Request failed: ${e}`, false);
+    btn.disabled = false;
+  }
+}
+
+async function resumeQuotaPause(pauseId, btn) {
+  if (!confirm('Confirm that the SMTP provider quota has reset before resuming delivery?')) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/email/quota-pauses/${pauseId}/resume`, { method: 'POST' });
+    const result = await res.json();
+    if (!res.ok || !result.ok) throw new Error(result.error || 'Could not resume SMTP delivery.');
+    showToast(result.message, true);
+    window.location.reload();
+  } catch (e) {
+    showToast(`Request failed: ${e.message || e}`, false);
+    btn.disabled = false;
+  }
+}
+
+// Load SMTP senders on page load
+document.addEventListener('DOMContentLoaded', () => {
+  refreshChain();
+  loadSmtpSenders();
+});
+</script>
+{% endblock %}

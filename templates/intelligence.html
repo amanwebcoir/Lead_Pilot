@@ -1,0 +1,213 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include '_pipeline_bar.html' %}
+
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Leads Analysis</h3>
+      <p>{{ reports|length }} saved AI report{{ 's' if reports|length != 1 else '' }} stored in the database. Click any lead to view its full analysis instantly without regenerating.</p>
+    </div>
+  </div>
+  {% if reports %}
+  <div class="analysis-grid">
+    <div class="analysis-list">
+      {% for r in reports %}
+      <a class="analysis-item {{ 'active' if selected_report and selected_report.lead_id == r.lead_id else '' }}" href="/intelligence?{% if campaign_id %}campaign_id={{ campaign_id }}&{% endif %}report={{ r.lead_id }}">
+        <div>
+          <b>{{ r.lead.business_name }}</b>
+          <small>{{ r.lead.campaign.name if r.lead.campaign else '' }}{% if r.updated_at %} · {{ r.updated_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}</small>
+        </div>
+        <span class="pill">{{ r.score or '—' }}</span>
+      </a>
+      {% endfor %}
+    </div>
+
+    <div class="analysis-detail">
+      {% if selected_report %}
+      {% set sl = selected_report.lead %}
+      <div class="panelhead" style="margin-bottom:12px">
+        <div>
+          <h3 style="margin:0">{{ sl.business_name }}</h3>
+          <small class="muted-query">
+            {{ sl.campaign.name if sl.campaign else '' }}
+            {% if sl.phone %} · {{ sl.phone }}{% endif %}
+            {% if sl.email %} · {{ sl.email }}{% endif %}
+            {% if sl.rating %} · {{ "%.1f"|format(sl.rating) }} ★{% endif %}
+          </small>
+          {% set href = sl.website|safe_url %}
+          {% if href %}<small style="display:block;margin-top:4px"><a href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ sl.website }}</a></small>{% endif %}
+        </div>
+        <div class="score">{{ selected_report.score or '—' }}<small>LEAD SCORE</small></div>
+      </div>
+
+      <div class="report-meta">
+        <span>Saved: {{ selected_report.updated_at.strftime('%Y-%m-%d %H:%M') if selected_report.updated_at else '—' }}</span>
+        {% if selected_report.model_used %}<span>Model: {{ selected_report.model_used }}</span>{% endif %}
+        <form method="post" action="/intelligence/run" style="margin:0;margin-left:auto">
+          <input type="hidden" name="lead_id" value="{{ sl.id }}">
+          <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+          <button class="smallbtn secondary" {% if not sl.website %}disabled{% endif %}>↻ Re-run Analysis</button>
+        </form>
+      </div>
+
+      {% if selected_checks %}
+      <div class="checks-grid">
+        {% for label, val in selected_checks.items() %}
+        <div class="check-chip"><span>{{ label }}</span><b>{{ val }}</b></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="stats" style="margin:14px 0">
+        <div class="stat">
+          <small>Lead Score</small>
+          <strong>{{ selected_report.score or 0 }}/100</strong>
+          <span>{% if (selected_report.score or 0) >= 70 %}High priority{% elif (selected_report.score or 0) >= 40 %}Worth reviewing{% else %}Needs enrichment{% endif %}</span>
+        </div>
+        <div class="stat">
+          <small>Contact Status</small>
+          <strong>{% if sl.email and sl.phone %}Complete{% elif sl.email or sl.phone %}Partial{% else %}Missing{% endif %}</strong>
+          <span>{% if sl.email %}Verified email{% else %}No email yet{% endif %}</span>
+        </div>
+        <div class="stat">
+          <small>Lead Status</small>
+          <strong>{{ sl.status|title }}</strong>
+          <span>{{ 'Draft ready' if sl.email_body else 'No draft yet' }}</span>
+        </div>
+      </div>
+
+      <details open class="report-section">
+        <summary style="cursor:pointer;font-weight:600;margin-bottom:8px">Executive Summary &amp; Business Insights</summary>
+        <p style="white-space:pre-line;line-height:1.6;margin:0">{{ selected_report.insights or 'No summary saved yet. Click Re-run Analysis to generate.' }}</p>
+      </details>
+
+      <details open class="report-section">
+        <summary style="cursor:pointer;font-weight:600;margin-bottom:8px">Key Pain Points &amp; Audit Findings</summary>
+        <p style="white-space:pre-line;line-height:1.6;margin:0">{{ selected_report.pain_points or 'No pain points recorded.' }}</p>
+      </details>
+
+      <details class="report-section">
+        <summary style="cursor:pointer;font-weight:600;margin-bottom:8px">Recommended Actions</summary>
+        <p style="white-space:pre-line;line-height:1.6;margin:0">{{ selected_report.recommendations or 'No recommendations recorded yet.' }}</p>
+      </details>
+
+      <details class="report-section">
+        <summary style="cursor:pointer;font-weight:600;margin-bottom:8px">Suggested Outreach Angle</summary>
+        <p style="white-space:pre-line;line-height:1.6;margin:0">{{ selected_report.outreach_suggestions or 'No outreach angle recorded yet.' }}</p>
+      </details>
+
+      {% if sl.email_body %}
+      <div class="report-section">
+        <h4>Saved Outreach Draft</h4>
+        <div class="draft" style="margin-top:6px">
+          <b>Subject: {{ sl.subject }}</b>
+          <p>{{ sl.email_body }}</p>
+        </div>
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="empty">No analyzed leads saved yet. Run an AI audit below or launch the Full AI Pipeline to save reports here.</div>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Run Lead Intelligence & Website Audits</h3>
+      <p>Checks page title, meta description, mobile viewport, headings, HTTPS, contact/CTA signals and image alt tags, then saves a structured Groq AI report to the database.</p>
+    </div>
+  </div>
+  <form class="filters" method="get">
+    <select name="campaign_id">
+      <option value="0">All campaigns</option>
+      {% for c in campaigns %}
+      <option value="{{ c.id }}" {% if campaign_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button>Filter</button>
+  </form>
+
+  {% if leads %}
+  <form method="post" action="/pipeline/run" id="bulk-intel-form">
+    <input type="hidden" name="redirect_to" value="/intelligence">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <div class="batchbar">
+      <label class="inlinecheck"><input type="checkbox" id="intel-select-all"> Select all ({{ leads|length }})</label>
+      <button type="submit" name="mode" value="intelligence" class="smallbtn">Audit Selected</button>
+      <button type="submit" form="intel-all-form" class="smallbtn secondary">Audit All ({{ leads|length }})</button>
+      <button type="submit" form="full-from-intel" class="smallbtn accentbtn">⚡ Enrich + Audit + Outreach ALL</button>
+    </div>
+  </form>
+  <form method="post" action="/pipeline/run" id="intel-all-form" style="display:none">
+    <input type="hidden" name="redirect_to" value="/intelligence">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="mode" value="intelligence">
+  </form>
+  <form method="post" action="/pipeline/run" id="full-from-intel" style="display:none">
+    <input type="hidden" name="redirect_to" value="/intelligence">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="mode" value="full">
+  </form>
+  {% endif %}
+
+  {% for x in leads %}
+  <article class="leadcard">
+    <div class="panelhead">
+      <label class="campcheck">
+        <input type="checkbox" name="lead_ids" value="{{ x.id }}" form="bulk-intel-form" class="intel-cb" {% if x.website %}checked{% endif %}>
+        <div>
+          <b>{{ x.business_name }}</b>
+          <small>{{ x.website or 'No website supplied' }} · {{ x.campaign.name }}</small>
+        </div>
+      </label>
+      <div class="rowactions">
+        {% if x.pain_points %}
+        <a class="btn secondary smallbtn" href="/intelligence?{% if campaign_id %}campaign_id={{ campaign_id }}&{% endif %}report={{ x.id }}">View saved report</a>
+        {% endif %}
+        <div class="score">{{ x.score or '—' }}<small>SCORE</small></div>
+      </div>
+    </div>
+    <form onsubmit="runLeadIntelligence(event, {{ x.id }}, {{ campaign_id }}, this)">
+      <button class="smallbtn" {% if not x.website %}disabled title="No website URL"{% endif %}>Run full audit + AI analysis</button>
+    </form>
+  </article>
+  {% else %}
+  <div class="empty">No leads available to analyse.</div>
+  {% endfor %}
+</section>
+<script>
+const iAll = document.getElementById('intel-select-all');
+if (iAll) {
+  iAll.checked = document.querySelectorAll('.intel-cb').length > 0 && [...document.querySelectorAll('.intel-cb')].every(c => c.checked);
+  iAll.addEventListener('change', () => {
+    document.querySelectorAll('.intel-cb').forEach(cb => cb.checked = iAll.checked);
+  });
+}
+
+async function runLeadIntelligence(event, leadId, campaignId, form) {
+  event.preventDefault();
+  const button = form.querySelector('button[type="submit"], button:not([type])');
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`/api/intelligence/lead/${leadId}/run`, { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Website audit failed.');
+    const message = result.ai_error
+      ? `Website audit saved; AI note: ${result.ai_error}`
+      : 'Website audit and AI report saved.';
+    const params = new URLSearchParams({ report: String(result.lead_id), msg: message });
+    if (campaignId) params.set('campaign_id', String(campaignId));
+    window.location.href = `/intelligence?${params.toString()}`;
+  } catch (error) {
+    alert(`Website audit failed: ${error.message || error}`);
+    if (button) button.disabled = false;
+  }
+}
+</script>
+{% endblock %}

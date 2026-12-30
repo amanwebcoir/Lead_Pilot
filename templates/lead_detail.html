@@ -1,0 +1,224 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="panel" style="margin-bottom:0">
+  <div class="panelhead">
+    <div>
+      <h3>{{ lead.business_name }}</h3>
+      <p>{{ lead.category or 'Business' }} • {{ lead.campaign_name }} • Created {{ lead.id > 0 and 'recently' or 'now' }}</p>
+    </div>
+    <a class="btn secondary" href="/leads">← Back to List</a>
+  </div>
+</section>
+
+<div class="cols" style="margin-top:18px">
+  <!-- Left: Summary -->
+  <div>
+    <!-- Contact Info -->
+    <div class="panel">
+      <h3>Contact Information</h3>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Email</small>
+        <b>{{ lead.email or '—' }}</b>
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Phone</small>
+        <b>{{ lead.phone or '—' }}</b>
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Website</small>
+        {% if lead.website %}
+        <a href="{{ lead.website|safe_url }}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline">{{ lead.website }}</a>
+        {% else %}
+        <b>—</b>
+        {% endif %}
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Address</small>
+        <b>{{ lead.address or '—' }}</b>
+      </div>
+    </div>
+
+    <!-- Business Info -->
+    <div class="panel">
+      <h3>Business Metrics</h3>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Rating</small>
+        {% if lead.rating %}
+        <b>{{ "%.1f"|format(lead.rating) }} ★ ({{ lead.reviews }} reviews)</b>
+        {% else %}
+        <b>—</b>
+        {% endif %}
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Status</small>
+        <b>{{ lead.status }}</b>
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Score</small>
+        <b>{{ lead.score or '—' }}</b>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Quality Scores & Details -->
+  <div>
+    {% if quality_score %}
+    <!-- Quality Score Breakdown -->
+    <div class="panel">
+      <h3>Lead Quality Analysis</h3>
+      
+      <!-- Overall Score -->
+      <div style="margin:16px 0;padding:12px;background:#f8f9fb;border-radius:8px;text-align:center">
+        <small style="color:#778292;display:block;margin-bottom:6px">OVERALL QUALITY SCORE</small>
+        <div style="display:flex;align-items:center;justify-content:center;gap:12px">
+          <div style="font-size:36px;font-weight:800;font-family:Manrope">{{ quality_score.overall_score }}</div>
+          <span class="quality-badge quality-{{ quality_score.category|lower|replace(' ', '-') }}">{{ quality_score.category }}</span>
+        </div>
+      </div>
+
+      <!-- Component Breakdown -->
+      <h4 style="margin:14px 0 10px;font:700 12px Manrope;color:#283446">Score Components (0-20 each)</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div style="padding:10px;background:#f8f9fb;border-radius:7px">
+          <small style="color:#778292;display:block;font-size:9px;font-weight:600">Contact Validity</small>
+          <b style="font-size:14px">{{ quality_score.contact_validity }}/20</b>
+          <div style="height:4px;background:#e9edf3;border-radius:4px;margin-top:4px">
+            <div style="height:100%;background:#345be8;border-radius:4px;width:{{ (quality_score.contact_validity / 20 * 100)|int }}%"></div>
+          </div>
+        </div>
+        <div style="padding:10px;background:#f8f9fb;border-radius:7px">
+          <small style="color:#778292;display:block;font-size:9px;font-weight:600">Business Relevance</small>
+          <b style="font-size:14px">{{ quality_score.business_relevance }}/20</b>
+          <div style="height:4px;background:#e9edf3;border-radius:4px;margin-top:4px">
+            <div style="height:100%;background:#345be8;border-radius:4px;width:{{ (quality_score.business_relevance / 20 * 100)|int }}%"></div>
+          </div>
+        </div>
+        <div style="padding:10px;background:#f8f9fb;border-radius:7px">
+          <small style="color:#778292;display:block;font-size:9px;font-weight:600">Website Info</small>
+          <b style="font-size:14px">{{ quality_score.website_info }}/20</b>
+          <div style="height:4px;background:#e9edf3;border-radius:4px;margin-top:4px">
+            <div style="height:100%;background:#345be8;border-radius:4px;width:{{ (quality_score.website_info / 20 * 100)|int }}%"></div>
+          </div>
+        </div>
+        <div style="padding:10px;background:#f8f9fb;border-radius:7px">
+          <small style="color:#778292;display:block;font-size:9px;font-weight:600">Service Opportunity</small>
+          <b style="font-size:14px">{{ quality_score.service_opportunity }}/20</b>
+          <div style="height:4px;background:#e9edf3;border-radius:4px;margin-top:4px">
+            <div style="height:100%;background:#345be8;border-radius:4px;width:{{ (quality_score.service_opportunity / 20 * 100)|int }}%"></div>
+          </div>
+        </div>
+        <div style="padding:10px;background:#f8f9fb;border-radius:7px;grid-column:1/-1">
+          <small style="color:#778292;display:block;font-size:9px;font-weight:600">Data Completeness</small>
+          <b style="font-size:14px">{{ quality_score.data_completeness }}/20</b>
+          <div style="height:4px;background:#e9edf3;border-radius:4px;margin-top:4px">
+            <div style="height:100%;background:#345be8;border-radius:4px;width:{{ (quality_score.data_completeness / 20 * 100)|int }}%"></div>
+          </div>
+        </div>
+      </div>
+
+      {% if quality_score.notes %}
+      <div style="margin-top:12px;padding:10px;background:#f0f4ff;border-left:3px solid #345be8;border-radius:4px">
+        <small style="color:#345be8;display:block;font-weight:600;font-size:10px;margin-bottom:4px">SCORING NOTES</small>
+        <p style="margin:0;font-size:12px;color:#283446;white-space:pre-wrap">{{ quality_score.notes }}</p>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="panel">
+      <h3>Lead Quality</h3>
+      <p class="muted">No quality score available. Run the AI audit to analyze this lead.</p>
+      <form method="post" action="/api/intelligence/lead/{{ lead.id }}/run" style="display:inline">
+        <button class="btn" onclick="this.textContent='Analyzing...';this.disabled=true">Analyze Quality</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if report %}
+    <!-- Intelligence Report -->
+    <div class="panel">
+      <h3>Intelligence Report</h3>
+      
+      {% if report.score %}
+      <div style="margin:12px 0;padding:10px;background:#f8f9fb;border-radius:7px">
+        <small style="color:#778292;display:block;font-size:9px;font-weight:600">ANALYSIS SCORE</small>
+        <b style="font-size:18px">{{ report.score }}/100</b>
+      </div>
+      {% endif %}
+
+      {% if report.pain_points %}
+      <details style="margin:12px 0">
+        <summary style="cursor:pointer;font-weight:600;color:#283446">Pain Points & Challenges</summary>
+        <div style="margin-top:8px;padding:10px;background:#f8f9fb;border-radius:7px;font-size:12px;color:#283446;line-height:1.6">
+          {{ report.pain_points }}
+        </div>
+      </details>
+      {% endif %}
+
+      {% if report.insights %}
+      <details style="margin:12px 0">
+        <summary style="cursor:pointer;font-weight:600;color:#283446">AI Insights</summary>
+        <div style="margin-top:8px;padding:10px;background:#f8f9fb;border-radius:7px;font-size:12px;color:#283446;line-height:1.6">
+          {{ report.insights }}
+        </div>
+      </details>
+      {% endif %}
+
+      {% if report.recommendations %}
+      <details style="margin:12px 0">
+        <summary style="cursor:pointer;font-weight:600;color:#283446">Recommendations</summary>
+        <div style="margin-top:8px;padding:10px;background:#f8f9fb;border-radius:7px;font-size:12px;color:#283446;line-height:1.6">
+          {{ report.recommendations }}
+        </div>
+      </details>
+      {% endif %}
+
+      {% if report.model_used %}
+      <small style="display:block;margin-top:12px;color:#778292">Model: {{ report.model_used }}</small>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if rejection %}
+    <!-- Rejection Info -->
+    <div class="panel" style="border-left:3px solid #ef4444">
+      <h3 style="color:#ef4444">Rejection Info</h3>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Reason</small>
+        <b>{{ rejection.rejection_reason }}</b>
+      </div>
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Category</small>
+        <b>{{ rejection.rejection_category }}</b>
+      </div>
+      {% if rejection.invalid_email %}
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Invalid Email</small>
+        <code style="background:#f8f9fb;padding:4px 6px;border-radius:4px">{{ rejection.invalid_email }}</code>
+      </div>
+      {% endif %}
+      {% if rejection.invalid_phone %}
+      <div style="margin:12px 0">
+        <small style="color:#778292;display:block">Invalid Phone</small>
+        <code style="background:#f8f9fb;padding:4px 6px;border-radius:4px">{{ rejection.invalid_phone }}</code>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Draft Section -->
+{% if lead.email_body %}
+<section class="panel" style="margin-top:18px">
+  <h3>Outreach Draft</h3>
+  <div style="margin:12px 0">
+    <small style="color:#778292;display:block;margin-bottom:4px">Subject</small>
+    <b>{{ lead.subject }}</b>
+  </div>
+  <div style="margin:12px 0;padding:12px;background:#f8f9fb;border-radius:7px;font-size:12px;line-height:1.7;white-space:pre-wrap;color:#283446">
+{{ lead.email_body }}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+

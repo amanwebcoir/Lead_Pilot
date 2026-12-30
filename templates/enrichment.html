@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include '_pipeline_bar.html' %}
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>AI contact enrichment</h3>
+      <p>Scans each prospect website (homepage + contact page) and uses AI to pick the cleanest official email and phone. Existing contacts are preserved.</p>
+    </div>
+  </div>
+  <form class="filters" method="get">
+    <select name="campaign_id">
+      <option value="0">All campaigns</option>
+      {% for c in campaigns %}
+      <option value="{{ c.id }}" {% if campaign_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button>Filter</button>
+  </form>
+
+  {% if leads %}
+  <form method="post" action="/pipeline/run" id="bulk-enrich-form">
+    <input type="hidden" name="redirect_to" value="/enrichment">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <div class="batchbar">
+      <label class="inlinecheck"><input type="checkbox" id="enrich-select-all"> Select all ({{ leads|length }})</label>
+      <button type="submit" name="mode" value="enrich" class="smallbtn">Enrich Selected</button>
+      <button type="submit" form="enrich-all-form" class="smallbtn secondary">Enrich All ({{ leads|length }})</button>
+      <button type="submit" form="full-from-enrich" class="smallbtn accentbtn">⚡ Enrich + Audit + Outreach ALL</button>
+    </div>
+  </form>
+  <form method="post" action="/pipeline/run" id="enrich-all-form" style="display:none">
+    <input type="hidden" name="redirect_to" value="/enrichment">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="mode" value="enrich">
+  </form>
+  <form method="post" action="/pipeline/run" id="full-from-enrich" style="display:none">
+    <input type="hidden" name="redirect_to" value="/enrichment">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="mode" value="full">
+  </form>
+  {% endif %}
+
+  <div class="tablewrap">
+    <table>
+      <tr>
+        <th style="width:34px"></th>
+        <th>BUSINESS</th>
+        <th>WEBSITE</th>
+        <th>EMAIL</th>
+        <th>PHONE</th>
+        <th>ACTION</th>
+      </tr>
+      {% for x in leads %}
+      <tr>
+        <td><input type="checkbox" name="lead_ids" value="{{ x.id }}" form="bulk-enrich-form" class="enrich-cb" {% if x.website %}checked{% endif %}></td>
+        <td>{{ x.business_name }}<small>{{ x.campaign.name }}</small></td>
+        <td>
+          {% set href = x.website|safe_url %}
+          {% if href %}<a href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ x.website }}</a>{% else %}{{ x.website or '—' }}{% endif %}
+        </td>
+        <td>{{ x.email or '—' }}</td>
+        <td>{{ x.phone or '—' }}</td>
+        <td>
+          <form method="post" action="/enrichment/run">
+            <input type="hidden" name="lead_id" value="{{ x.id }}">
+            <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+            <button class="smallbtn" {% if not x.website %}disabled title="No website URL"{% endif %}>Enrich</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty">Add leads via Google Maps scraper first.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+</section>
+<script>
+const eAll = document.getElementById('enrich-select-all');
+if (eAll) {
+  eAll.checked = document.querySelectorAll('.enrich-cb').length > 0 && [...document.querySelectorAll('.enrich-cb')].every(c => c.checked);
+  eAll.addEventListener('change', () => {
+    document.querySelectorAll('.enrich-cb').forEach(cb => cb.checked = eAll.checked);
+  });
+}
+</script>
+{% endblock %}

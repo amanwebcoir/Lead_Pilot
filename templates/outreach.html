@@ -1,0 +1,420 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include '_pipeline_bar.html' %}
+
+{# ── Simplified One-Click Outreach Workflow ────────────────────────────────── #}
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Email Outreach Studio</h3>
+      <p>Select campaign → auto-generate from intelligence → send all with one button.</p>
+    </div>
+    <button type="button" class="smallbtn accentbtn" onclick="toggleCreateCampaign()" id="btn-toggle-create-campaign">+ Create Campaign</button>
+  </div>
+
+  {# Inline Create Campaign Form (restored) #}
+  <div id="create-campaign-panel" style="display:none;margin-bottom:24px;padding:16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+    <h4 style="margin:0 0 6px">Create campaign</h4>
+    <p style="margin:0 0 12px;font-size:13px;color:#666">Each campaign auto-builds a Google Maps query from its category and location.</p>
+    <form method="post" action="/campaigns">
+      <input type="hidden" name="redirect_to" value="/outreach">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px">
+        <div>
+          <label>Campaign name</label>
+          <input name="name" required placeholder="e.g. Dentists · Noida">
+        </div>
+        <div>
+          <label>Industry / category</label>
+          <input name="category" required placeholder="Dental Clinic">
+        </div>
+        <div>
+          <label>Target location</label>
+          <input name="location" required placeholder="Noida, India">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="submit" class="smallbtn">Create campaign</button>
+        <button type="button" class="smallbtn secondary" onclick="toggleCreateCampaign()">Cancel</button>
+      </div>
+    </form>
+  </div>
+
+  {# Campaign Selector #}
+  <div style="margin-bottom:24px">
+    <label>Select Campaign</label>
+    <select id="campaign-selector" onchange="loadCampaignStats()">
+      <option value="">-- Choose campaign --</option>
+    </select>
+  </div>
+
+  {# Stats Dashboard #}
+  <div id="stats-dashboard" style="display:none;margin-bottom:24px">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+      <div style="background:#f5f5f5;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#333" id="stat-total">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Total Leads</div>
+      </div>
+      <div style="background:#f5f5f5;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#333" id="stat-with-email">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">With Email</div>
+      </div>
+      <div style="background:#fff8e1;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#795548" id="stat-without-email">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Without Email</div>
+      </div>
+      <div style="background:#f5f5f5;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#333" id="stat-with-intel">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">With Intelligence</div>
+      </div>
+      <div style="background:#e8f5e9;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#2e7d32" id="stat-sent">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Emails Sent</div>
+      </div>
+      <div style="background:#fff3e0;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#e65100" id="stat-pending">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Pending</div>
+      </div>
+      <div style="background:#f3e5f5;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#6a1b9a" id="stat-queued">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Queued</div>
+      </div>
+      <div style="background:#eeeeee;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#424242" id="stat-skipped">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Skipped</div>
+      </div>
+      <div style="background:#ffebee;padding:16px;border-radius:8px;text-align:center">
+        <div style="font-size:24px;font-weight:600;color:#c62828" id="stat-failed">0</div>
+        <div style="font-size:12px;color:#666;margin-top:4px">Failed</div>
+      </div>
+    </div>
+  </div>
+
+  {# Action Buttons #}
+  <div id="action-buttons" style="display:none;margin-bottom:24px">
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="smallbtn accentbtn" onclick="generateEmails()" id="btn-generate" disabled>⚡ Generate All Emails</button>
+      <button class="smallbtn" onclick="sendEmails()" id="btn-send" disabled>✈ Send All</button>
+      <button class="smallbtn secondary" onclick="refreshStats()">🔄 Refresh</button>
+    </div>
+    <div id="action-status" style="margin-top:12px;font-size:12px;color:#666;min-height:20px"></div>
+  </div>
+
+  {# Loading and Error Messages #}
+  <div id="error-message" style="display:none;background:#fff0f0;border:1px solid #f1c0c0;color:#c64b4b;padding:12px;border-radius:4px;margin-bottom:12px"></div>
+  <div id="success-message" style="display:none;background:#eaf8f1;border:1px solid #b6e4cc;color:#16794f;padding:12px;border-radius:4px;margin-bottom:12px"></div>
+
+  {# Email Logs Table #}
+  <div id="email-logs-section" style="display:none;margin-top:24px">
+    <h4 style="margin-bottom:12px">Email Delivery Logs</h4>
+    <div id="email-logs-table">
+      <div class="empty">No emails sent yet.</div>
+    </div>
+  </div>
+
+  <div id="no-campaign" style="text-align:center;padding:32px;color:#999">
+    Select a campaign to get started
+  </div>
+</section>
+
+{# Toast Notifications #}
+<div id="toast" style="position:fixed;bottom:24px;right:24px;padding:12px 18px;border-radius:8px;font-size:12px;font-weight:600;display:none;z-index:999"></div>
+
+<script>
+// ---- Utility: HTML escape for safe innerHTML insertion ------------------
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+let selectedCampaignId = null;
+let currentStats = null;
+
+// Toggle inline Create Campaign form
+function toggleCreateCampaign() {
+  const panel = document.getElementById('create-campaign-panel');
+  if (!panel) return;
+  panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+}
+
+// Load campaign selector on init
+async function initCampaigns() {
+  try {
+    const res = await fetch('/api/outreach/campaigns');
+    const data = await res.json();
+    const selector = document.getElementById('campaign-selector');
+    
+    data.campaigns.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = `${c.name} (${c.total_leads} leads)`;
+      selector.appendChild(opt);
+    });
+  } catch (e) {
+    showError(`Failed to load campaigns: ${e}`);
+  }
+}
+
+// Load stats for selected campaign
+async function loadCampaignStats() {
+  const selector = document.getElementById('campaign-selector');
+  selectedCampaignId = parseInt(selector.value);
+  
+  if (!selectedCampaignId) {
+    document.getElementById('stats-dashboard').style.display = 'none';
+    document.getElementById('action-buttons').style.display = 'none';
+    document.getElementById('email-logs-section').style.display = 'none';
+    document.getElementById('no-campaign').style.display = 'block';
+    return;
+  }
+
+  document.getElementById('no-campaign').style.display = 'none';
+  document.getElementById('stats-dashboard').style.display = 'grid';
+  document.getElementById('action-buttons').style.display = 'block';
+  
+  await refreshStats();
+  await loadEmailLogs();
+}
+
+// Refresh stats
+async function refreshStats() {
+  if (!selectedCampaignId) return;
+  
+  try {
+    const res1 = await fetch(`/api/outreach/campaign/${selectedCampaignId}/leads`);
+    const leads = await res1.json();
+    
+    const res2 = await fetch(`/api/outreach/campaign/${selectedCampaignId}/stats`);
+    const stats = await res2.json();
+    
+    currentStats = { ...leads, ...stats };
+    
+    // Update stats display
+    document.getElementById('stat-total').textContent = leads.total || 0;
+    document.getElementById('stat-with-email').textContent = leads.leads.filter(l => l.has_email).length;
+    document.getElementById('stat-without-email').textContent = stats.without_email || 0;
+    document.getElementById('stat-with-intel').textContent = leads.leads.filter(l => l.has_intelligence).length;
+    document.getElementById('stat-sent').textContent = stats.sent || 0;
+    document.getElementById('stat-pending').textContent = stats.pending || 0;
+    document.getElementById('stat-queued').textContent = stats.queued || 0;
+    document.getElementById('stat-skipped').textContent = stats.skipped || 0;
+    document.getElementById('stat-failed').textContent = stats.failed || 0;
+    
+    // Enable/disable buttons
+    const readyToGen = leads.leads.filter(l => l.has_email && l.has_intelligence).length > 0;
+    const readyToSend = (stats.pending || 0) > 0;
+    
+    document.getElementById('btn-generate').disabled = !readyToGen;
+    document.getElementById('btn-send').disabled = !readyToSend;
+    
+  } catch (e) {
+    showError(`Failed to refresh stats: ${e}`);
+  }
+}
+
+// Generate emails
+async function generateEmails() {
+  if (!selectedCampaignId) return;
+  
+  document.getElementById('btn-generate').disabled = true;
+  updateActionStatus('Generating emails...');
+  hideMessages();
+  
+  try {
+    const res = await fetch(`/api/outreach/campaign/${selectedCampaignId}/generate`, { method: 'POST' });
+    const result = await res.json();
+    
+    if (result.success) {
+      showSuccess(`✓ Generated ${result.generated} emails${result.errors.length > 0 ? ` (${result.errors.length} skipped)` : ''}`);
+      await refreshStats();
+    } else {
+      showError(`✗ Failed: ${result.error}`);
+    }
+  } catch (e) {
+    showError(`Request failed: ${e}`);
+  } finally {
+    document.getElementById('btn-generate').disabled = false;
+    updateActionStatus('');
+  }
+}
+
+// Send emails
+async function sendEmails() {
+  if (!selectedCampaignId) return;
+  
+  if (!confirm(`Send all ${currentStats.pending || 0} pending emails?`)) return;
+  
+  document.getElementById('btn-send').disabled = true;
+  updateActionStatus('Sending emails (this may take a moment)...');
+  hideMessages();
+  
+  try {
+    const res = await fetch(`/api/outreach/campaign/${selectedCampaignId}/send`, { method: 'POST' });
+    const result = await res.json();
+    
+    if (result.success) {
+      showSuccess(
+        `✓ Sent ${result.sent} emails. ${result.remaining} remain in the queue` +
+        `${result.complete ? '' : ` (batch limit ${result.batch_size}; click Send All again)`}.`
+      );
+    } else {
+      showError(`✗ Processed ${result.processed || 0}; ${result.sent || 0} sent, ${result.failed || 0} failed. ${(result.errors || []).join('; ')}`);
+    }
+    await refreshStats();
+    await loadEmailLogs();
+  } catch (e) {
+    showError(`Request failed: ${e}`);
+  } finally {
+    document.getElementById('btn-send').disabled = false;
+    updateActionStatus('');
+  }
+}
+
+// Load email logs
+async function loadEmailLogs() {
+  if (!selectedCampaignId) return;
+  
+  try {
+    const [logsResponse, queueResponse] = await Promise.all([
+      fetch(`/api/outreach/campaign/${selectedCampaignId}/logs?limit=20`),
+      fetch(`/api/outreach/campaign/${selectedCampaignId}/queue-items?limit=50`)
+    ]);
+    const [data, queueData] = await Promise.all([
+      logsResponse.json(),
+      queueResponse.json()
+    ]);
+    const logs = data.logs || [];
+    const queueItems = queueData.items || [];
+    
+    if (logs.length === 0 && queueItems.length === 0) {
+      document.getElementById('email-logs-section').style.display = 'none';
+      return;
+    }
+    
+    document.getElementById('email-logs-section').style.display = 'block';
+    
+    const logsHtml = `
+      <div class="tablewrap">
+        <table>
+          <tr>
+            <th>RECIPIENT</th>
+            <th>SUBJECT</th>
+            <th>STATUS</th>
+            <th>SENT AT</th>
+            <th>ERROR</th>
+          </tr>
+          ${logs.map(log => `
+            <tr>
+              <td><small>${escapeHtml(log.recipient)}</small></td>
+              <td><small>${escapeHtml(log.subject)}</small></td>
+              <td>
+                <span class="pill ${
+                  log.status === 'sent' ? 'status-completed' :
+                  log.status === 'failed' ? 'status-error' :
+                  'status-idle'
+                }">
+                  ${escapeHtml(log.status.toUpperCase())}
+                </span>
+              </td>
+              <td><small>${log.sent_at ? new Date(log.sent_at).toLocaleString() : '—'}</small></td>
+              <td><small style="color:#c64b4b">${escapeHtml(log.error || '—')}</small></td>
+            </tr>
+          `).join('')}
+        </table>
+      </div>
+      ${queueItems.length ? `
+        <h4 style="margin:20px 0 12px">Manual queue recovery</h4>
+        <div class="tablewrap">
+          <table>
+            <tr><th>RECIPIENT</th><th>STATUS</th><th>ATTEMPTS</th><th>ACTION</th></tr>
+            ${queueItems.map(item => `
+              <tr>
+                <td><small>${escapeHtml(item.recipient)}</small></td>
+                <td><span class="pill ${item.status === 'failed' ? 'status-error' : 'status-idle'}">${escapeHtml(item.status.toUpperCase())}</span></td>
+                <td><small>${escapeHtml(item.attempt_count)}</small></td>
+                <td>
+                  ${item.status === 'failed'
+                    ? `<button class="smallbtn secondary" onclick="retryQueueItem(${item.id})">Retry</button>`
+                    : `<button class="smallbtn secondary" onclick="resolveUnknownQueueItem(${item.id}, 'assume_sent')">Mark sent</button>
+                       <button class="smallbtn danger" onclick="resolveUnknownQueueItem(${item.id}, 'retry_with_duplicate_risk')">Retry (duplicate risk)</button>`}
+                </td>
+              </tr>
+            `).join('')}
+          </table>
+        </div>
+      ` : ''}
+    `;
+    document.getElementById('email-logs-table').innerHTML = logsHtml;
+  } catch (e) {
+    console.error('Failed to load logs:', e);
+  }
+}
+
+async function retryQueueItem(queueId) {
+  if (!confirm('Schedule this failed email for a manual retry?')) return;
+  await updateQueueItem(`/api/email/queue/${queueId}/retry`);
+}
+
+async function resolveUnknownQueueItem(queueId, action) {
+  const prompt = action === 'assume_sent'
+    ? 'Confirm you want to treat this message as sent. Check the recipient mailbox first.'
+    : 'This may send a duplicate if SMTP accepted the first attempt. Continue?';
+  if (!confirm(prompt)) return;
+  const body = new FormData();
+  body.append('action', action);
+  await updateQueueItem(`/api/email/queue/${queueId}/resolve-unknown`, body);
+}
+
+async function updateQueueItem(url, body) {
+  try {
+    const res = await fetch(url, { method: 'POST', body });
+    const result = await res.json();
+    if (!res.ok || !result.ok) throw new Error(result.error || 'Queue action failed.');
+    showSuccess(result.message);
+    await refreshStats();
+    await loadEmailLogs();
+  } catch (e) {
+    showError(`Queue action failed: ${e.message || e}`);
+  }
+}
+
+// UI helpers
+function showError(msg) {
+  const el = document.getElementById('error-message');
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+
+function showSuccess(msg) {
+  const el = document.getElementById('success-message');
+  el.textContent = msg;
+  el.style.display = 'block';
+}
+
+function hideMessages() {
+  document.getElementById('error-message').style.display = 'none';
+  document.getElementById('success-message').style.display = 'none';
+}
+
+function updateActionStatus(msg) {
+  document.getElementById('action-status').textContent = msg;
+}
+
+function showToast(msg, ok) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = ok ? '#eaf8f1' : '#fff0f0';
+  t.style.color = ok ? '#16794f' : '#c64b4b';
+  t.style.border = ok ? '1px solid #b6e4cc' : '1px solid #f1c0c0';
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 3500);
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', initCampaigns);
+</script>
+{% endblock %}

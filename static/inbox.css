@@ -1,0 +1,43 @@
+.inbox-panel{padding:24px}
+.inbox-notice{margin:0 0 18px;font-size:12px;line-height:1.55}
+.inbox-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:start}
+.inbox-sidebar{padding:14px;background:#f8f9fc;border:1px solid var(--line);border-radius:10px}
+.inbox-label{display:block;color:#8993a2;font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}
+.inbox-folders{display:grid;gap:4px;margin:9px 0 20px}
+.folder-btn{width:100%;padding:9px 10px;background:transparent;color:#536072;text-align:left;font-size:12px;font-weight:500;border-radius:6px}
+.folder-btn:hover{background:#edf1f8;color:var(--ink)}
+.folder-btn.active{background:#e9efff;color:var(--blue);font-weight:700}
+.inbox-account-label{margin:0 0 8px}
+.inbox-sidebar select{font-size:11px}
+.inbox-content{min-width:0}
+.inbox-toolbar{display:flex;gap:8px;margin-bottom:12px}
+.inbox-toolbar input{min-width:0;flex:1}
+.inbox-toolbar button{flex:0 0 auto}
+.inbox-refresh{min-width:78px}
+.inbox-list{border:1px solid var(--line);border-radius:9px;background:#fff}
+.inbox-list table{min-width:680px}
+.inbox-list th{padding:11px 12px;background:#f8f9fc}
+.inbox-list td{padding:13px 12px}
+.inbox-list tbody tr{transition:background .15s ease}
+.inbox-list tbody tr[role=button]{cursor:pointer}
+.inbox-list tbody tr[role=button]:hover{background:#f7f9ff}
+.inbox-list tbody tr[role=button]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.inbox-list tbody tr.unread td:nth-child(2) small,.inbox-list tbody tr.unread td:nth-child(3) b{color:#17202d;font-weight:700}
+.inbox-list .message-snippet{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inbox-list .pill{display:inline-block;text-transform:capitalize}
+.thread-panel{margin-top:16px;padding:18px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:0 8px 24px rgba(23,32,45,.05)}
+.thread-panel[hidden]{display:none}
+.thread-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.thread-heading h4{margin:5px 0 0;font:700 15px Manrope;overflow-wrap:anywhere}
+.thread-heading button{flex:0 0 auto}
+.thread-message{padding:14px 0;border-bottom:1px solid #f0f1f3}
+.thread-message:last-child{padding-bottom:0;border-bottom:0}
+.thread-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.thread-meta b{color:var(--ink)}
+.thread-meta .pill{margin-left:auto}
+.thread-message p{margin:10px 0 0;color:#3f4a58;font-size:12px;line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
+@media(max-width:900px){.inbox-layout{grid-template-columns:190px minmax(0,1fr)}.inbox-panel{padding:20px}}
+@media(max-width:680px){.inbox-layout{grid-template-columns:1fr;gap:12px}.inbox-sidebar{padding:12px}.inbox-folders{display:flex;gap:6px;overflow-x:auto;margin:8px 0 14px;padding-bottom:3px}.folder-btn{width:auto;flex:0 0 auto;white-space:nowrap}.inbox-sidebar select{max-width:none}.inbox-toolbar{flex-wrap:wrap}.inbox-toolbar input{flex-basis:100%}.inbox-toolbar button{flex:1}.inbox-panel{padding:16px}.inbox-panel>.panelhead{align-items:flex-start}.inbox-list table{display:block;min-width:0;white-space:normal}.inbox-list thead{display:none}.inbox-list tbody{display:grid;gap:8px;padding:8px}.inbox-list tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 8px;padding:10px;border:1px solid var(--line);border-radius:8px}.inbox-list tbody tr:last-child td{border-bottom:0}.inbox-list td{min-width:0;padding:2px;overflow-wrap:anywhere}.inbox-list td:nth-child(1){display:none}.inbox-list td:nth-child(2),.inbox-list td:nth-child(3){grid-column:1/-1}.inbox-list td:nth-child(3) b{display:block;white-space:normal}.inbox-list .message-snippet{max-width:none;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.inbox-list td .pill{white-space:nowrap}}
+@media(max-width:680px){.inbox-list tbody tr td{border-bottom:0}}
+@media(max-width:680px){.inbox-layout{grid-template-columns:minmax(0,1fr)}.inbox-layout>*{min-width:0}.inbox-content,.inbox-list,.inbox-list table{width:100%}}
+@media(max-width:420px){.inbox-panel>.panelhead{flex-direction:column}.thread-panel{padding:14px}.thread-meta .pill{margin-left:0}}

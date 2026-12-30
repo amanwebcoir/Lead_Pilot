@@ -1,0 +1,127 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include '_pipeline_bar.html' %}
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Lead database</h3>
+      <p>Showing {{ leads|length }} of {{ total_leads }} Google Maps records</p>
+    </div>
+    <a class="btn secondary" href="/leads/export{% if campaign_id %}?campaign_id={{ campaign_id }}{% endif %}">Export CSV ↓</a>
+  </div>
+  <form class="filters" method="get">
+    <input name="q" value="{{ q }}" placeholder="Search business, phone, email, website, address">
+    <select name="campaign_id">
+      <option value="0">All campaigns</option>
+      {% for c in campaigns %}
+      <option value="{{ c.id }}" {% if campaign_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button>Filter</button>
+  </form>
+
+  {% if leads %}
+  <form method="post" action="/pipeline/run" id="bulk-leads-form">
+    <input type="hidden" name="redirect_to" value="/leads">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <div class="batchbar">
+      <label class="inlinecheck"><input type="checkbox" id="leads-select-all"> Select this page ({{ leads|length }})</label>
+      <button type="submit" name="mode" value="full" class="smallbtn">⚡ Enrich + Audit + Outreach (Selected)</button>
+      <button type="submit" name="mode" value="enrich" class="smallbtn secondary">Enrich Selected</button>
+      <button type="submit" name="mode" value="intelligence" class="smallbtn secondary">Audit Selected</button>
+      <button type="submit" name="mode" value="outreach" class="smallbtn secondary">Outreach Selected</button>
+      <button type="submit" form="run-all-full" class="smallbtn accentbtn">🚀 Run ALL-IN-ONE ({{ total_leads }})</button>
+    </div>
+  </form>
+  <form method="post" action="/pipeline/run" id="run-all-full" style="display:none">
+    <input type="hidden" name="redirect_to" value="/leads">
+    <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+    <input type="hidden" name="scope" value="all">
+    <input type="hidden" name="mode" value="full">
+  </form>
+  {% endif %}
+
+  <div class="tablewrap">
+    <table>
+      <tr>
+        <th style="width:34px"></th>
+        <th>BUSINESS</th>
+        <th>CONTACT</th>
+        <th>RATING</th>
+        <th>CAMPAIGN</th>
+        <th>STATUS</th>
+        <th>QUALITY</th>
+        <th>SCORE</th>
+        <th>DRAFT</th>
+        <th></th>
+      </tr>
+      {% for x in leads %}
+      <tr>
+        <td><input type="checkbox" name="lead_ids" value="{{ x.id }}" form="bulk-leads-form" class="lead-cb"></td>
+        <td>
+          <a href="/leads/{{ x.id }}" style="text-decoration:none;color:inherit">
+            <b>{{ x.business_name }}</b>
+            {% set href = x.website|safe_url %}
+            <small>{% if href %}<a href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ x.website }}</a>{% else %}{{ x.category or x.address or 'No website' }}{% endif %}</small>
+            {% if x.address %}<small>{{ x.address[:55] }}{% if x.address|length > 55 %}…{% endif %}</small>{% endif %}
+          </a>
+        </td>
+        <td>{{ x.phone or '—' }}<small>{{ x.email or '' }}</small></td>
+        <td>{% if x.rating %}{{ "%.1f"|format(x.rating) }} ★<small>{{ x.reviews }} reviews</small>{% else %}—{% endif %}</td>
+        <td>{{ x.campaign.name }}</td>
+        <td>
+          <form method="post" action="/leads/{{ x.id }}/update">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+            <select name="status" onchange="this.form.submit()">
+              {% for st in ['NEW', 'ANALYZED', 'QUALIFIED', 'CONTACTED', 'WON', 'LOST'] %}
+              <option {% if x.status == st %}selected{% endif %}>{{ st }}</option>
+              {% endfor %}
+            </select>
+          </form>
+        </td>
+        <td>
+          {% if quality_scores[x.id] %}
+            {% set qs = quality_scores[x.id] %}
+            <span class="quality-badge quality-{{ qs.category|lower|replace(' ', '-') }}" title="{{ qs.category }}">{{ qs.overall_score }}</span>
+            <small>{{ qs.category }}</small>
+          {% else %}
+            <span class="quality-badge quality-unrated">—</span>
+            <small>Unrated</small>
+          {% endif %}
+        </td>
+        <td>{{ x.score or '—' }}</td>
+        <td>{% if x.email_body %}<span class="pill status-completed">Ready</span>{% else %}<span class="pill status-idle">—</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/leads/{{ x.id }}/delete">
+            <input type="hidden" name="confirm" value="true">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
+            <button class="danger smallbtn" onclick="return confirm('Delete this lead?')">×</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="empty">No Google Maps leads found. Launch a campaign scrape in <a href="/sources">Google Maps</a>.</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% if total_pages > 1 %}
+  <div class="panelhead" style="margin-top:16px">
+    <span>Page {{ page_num }} of {{ total_pages }}</span>
+    <div style="display:flex;gap:8px">
+      {% if page_num > 1 %}<a class="btn secondary" href="/leads?page_num={{ page_num - 1 }}&amp;page_size={{ page_size }}&amp;campaign_id={{ campaign_id }}&amp;q={{ q|urlencode }}">Previous</a>{% endif %}
+      {% if page_num < total_pages %}<a class="btn secondary" href="/leads?page_num={{ page_num + 1 }}&amp;page_size={{ page_size }}&amp;campaign_id={{ campaign_id }}&amp;q={{ q|urlencode }}">Next</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+<script>
+const allCb = document.getElementById('leads-select-all');
+if (allCb) {
+  allCb.addEventListener('change', () => {
+    document.querySelectorAll('.lead-cb').forEach(cb => cb.checked = allCb.checked);
+  });
+}
+</script>
+{% endblock %}

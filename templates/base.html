@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ title|default('LeadPilot') }} · LeadPilot</title>
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/">◈ LeadPilot<span>IN-HOUSE WORKSPACE</span></a>
+    <div class="navlabel">WORKSPACE</div>
+    {% for href, label in nav %}
+    <a class="nav {{ 'active' if path == href else '' }}" href="{{ href }}">{{ label }}</a>
+    {% endfor %}
+    <div class="sidefoot">Private company workspace<br><small>Lead intelligence suite</small></div>
+  </aside>
+  <main>
+    <header>
+      <div>
+        <small>COMPANY WORKSPACE / {{ title|default('OVERVIEW')|upper }}</small>
+        <h1>{{ title|default('Overview') }}</h1>
+      </div>
+      <div class="userchip">
+        {{ company[:1]|upper }} <span>{{ company }}</span>
+      </div>
+    </header>
+    {% if request.query_params.get('error') %}
+    <div class="alert">{{ request.query_params.get('error') }}</div>
+    {% endif %}
+    {% if request.query_params.get('msg') %}
+    <div class="alert success">{{ request.query_params.get('msg') }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

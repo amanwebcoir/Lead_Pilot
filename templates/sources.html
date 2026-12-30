@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% block content %}
+{% if not serper_ok %}
+<div class="alert">SERPER_API_KEY is missing in <code>.env</code>. Configure it to use Serper API. Google Maps Browser mode remains available.</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Create campaign</h3>
+      <p>Create a campaign here with its category and location, then select it below to save discovered leads directly to that campaign.</p>
+    </div>
+  </div>
+  <form method="post" action="/campaigns">
+    <input type="hidden" name="redirect_to" value="/sources">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px">
+      <div>
+        <label>Campaign name</label>
+        <input name="name" required placeholder="e.g. Dentists · Noida">
+      </div>
+      <div>
+        <label>Industry / category</label>
+        <input name="category" required placeholder="Dental Clinic">
+      </div>
+      <div>
+        <label>Target location</label>
+        <input name="location" required placeholder="Noida, India">
+      </div>
+    </div>
+    <button type="submit">Create campaign</button>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Multi-campaign Google Maps scraper</h3>
+      <p>Select 1 to 4+ campaigns to scrape Google Maps simultaneously ({{ max_workers }} parallel workers). Duplicate places per campaign are skipped automatically.</p>
+    </div>
+    <span class="pill" id="active-pill">{{ active_count }} / {{ max_workers }} active</span>
+  </div>
+  {% if campaigns %}
+  <form method="post" action="/sources/scrape">
+    <input type="hidden" name="redirect_to" value="/sources">
+    <div class="batchbar">
+      <label class="inlinecheck"><input type="checkbox" id="pick-all"> Select all</label>
+      <label>Leads per campaign
+        <input type="number" name="target_count" value="20" min="1" required>
+      </label>
+      <label>Scraper source
+        <select name="source">
+          <option value="serper" selected>Serper API (browser fallback on transient errors)</option>
+          <option value="google_maps_browser">Google Maps Browser</option>
+        </select>
+      </label>
+      <button type="submit">Launch Google Maps scrapers</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <tr>
+          <th style="width:36px"></th>
+          <th>CAMPAIGN</th>
+          <th>GOOGLE MAPS QUERY (EDITABLE)</th>
+          <th>CURRENT LEADS</th>
+        </tr>
+        {% for c in campaigns %}
+        <tr>
+          <td><input type="checkbox" name="campaign_ids" value="{{ c.id }}" class="src-cb" checked></td>
+          <td><b>{{ c.name }}</b><small>{{ [c.category, c.location]|select|join(' · ') }}</small></td>
+          <td><input name="query_{{ c.id }}" value="{{ queries[c.id] }}" placeholder="e.g. Dental Clinic in Noida, India"></td>
+          <td id="cnt-{{ c.id }}">{{ counts[c.id] }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </form>
+  {% else %}
+  <div class="empty">No campaigns yet. <a href="/campaigns">Create campaigns first →</a></div>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panelhead">
+    <div>
+      <h3>Live & recent scrape jobs</h3>
+      <p>Updates automatically every few seconds while jobs are running.</p>
+    </div>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <tr>
+        <th>JOB</th>
+        <th>CAMPAIGN</th>
+        <th>QUERY</th>
+        <th>STATUS</th>
+        <th>PROGRESS</th>
+        <th>ERROR</th>
+      </tr>
+      <tbody id="jobs-body">
+        {% for j in jobs %}
+        <tr>
+          <td>#{{ j.id }}</td>
+          <td><b>{{ j.campaign.name if j.campaign else j.campaign_id }}</b></td>
+          <td>{{ j.query }}</td>
+          <td><span class="pill status-{{ j.status }}">{{ j.status|upper }}</span></td>
+          <td>{{ j.saved_count }} saved / {{ j.target_count }} target{% if j.skipped_count %}<small>{{ j.skipped_count }} duplicates skipped</small>{% endif %}</td>
+            <td><small class="errtext">{{ j.error }}</small>{% if j.status in ('queued', 'running') %}<button type="button" class="smallbtn stop-job" data-job-id="{{ j.id }}">Stop</button>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty">No Google Maps scrape jobs launched yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+const pickAll = document.getElementById('pick-all');
+if (pickAll) {
+  pickAll.checked = document.querySelectorAll('.src-cb').length > 0;
+  pickAll.addEventListener('change', () => {
+    document.querySelectorAll('.src-cb').forEach(cb => cb.checked = pickAll.checked);
+  });
+}
+function esc(str) {
+  return String(str || '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+}
+async function pollJobs() {
+  try {
+    const res = await fetch('/api/jobs');
+    if (!res.ok) return;
+    const data = await res.json();
+    const pill = document.getElementById('active-pill');
+    if (pill) pill.textContent = `${data.active_count} / ${data.max_workers} active`;
+    for (const [cid, count] of Object.entries(data.campaign_counts || {})) {
+      const el = document.getElementById(`cnt-${cid}`);
+      if (el) el.textContent = count;
+    }
+    const body = document.getElementById('jobs-body');
+    if (body) {
+      if (!data.jobs.length) {
+        body.innerHTML = '<tr><td colspan="6" class="empty">No Google Maps scrape jobs launched yet.</td></tr>';
+      } else {
+        body.innerHTML = data.jobs.map(j => `
+          <tr>
+            <td>#${j.id}</td>
+            <td><b>${esc(j.campaign_name)}</b></td>
+            <td>${esc(j.query)}</td>
+            <td><span class="pill status-${esc(j.status)}">${esc(j.status.toUpperCase())}</span></td>
+            <td>${j.saved_count} saved / ${j.target_count} target${j.skipped_count ? `<small>${j.skipped_count} duplicates skipped</small>` : ''}</td>
+            <td><small class="errtext">${esc(j.error)}</small>${['queued','running'].includes(j.status) ? `<button type="button" class="smallbtn stop-job" data-job-id="${j.id}">Stop</button>` : ''}</td>
+          </tr>
+        `).join('');
+      }
+    }
+    document.querySelectorAll('.stop-job').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await fetch(`/api/jobs/${button.dataset.jobId}/stop`, {method: 'POST'}); }
+        finally { setTimeout(pollJobs, 300); }
+      };
+    });
+    if (data.active_count > 0) setTimeout(pollJobs, 2500);
+  } catch (e) {}
+}
+{% if active_count > 0 %}
+setTimeout(pollJobs, 2000);
+{% endif %}
+</script>
+{% endblock %}
